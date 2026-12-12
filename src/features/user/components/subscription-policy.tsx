@@ -47,9 +47,18 @@ export function PolicyPanel({ user }: { user?: SubscriptionTarget }) {
         )}
       </div>
     )
+  const formKey = JSON.stringify([
+    userId,
+    query.data.global,
+    query.data.max_requests ?? null,
+    query.data.window_minutes ?? null,
+    query.data.paused_until ?? null,
+    query.data.pause_reason ?? null,
+    query.data.link_version ?? null,
+  ])
   return (
     <PolicyForm
-      key={JSON.stringify([userId, query.data])}
+      key={formKey}
       user={user}
       policy={query.data}
     />

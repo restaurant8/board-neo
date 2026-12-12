@@ -23,12 +23,16 @@ test('renderSafeMarkdown 转义内联 HTML 与事件处理器，阻断存储型 
   assert.match(html, /&lt;script&gt;/)
 })
 
-test('renderSafeMarkdown 拒绝危险链接协议但保留安全链接与相对路径', () => {
+test('renderSafeMarkdown 拒绝危险链接协议与反斜杠协议相对 URL，但保留安全链接与相对路径', () => {
   const input = [
     '[js](javascript:alert(1))',
     '[vb](vbscript:msgbox(1))',
     '![svg](data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+PC9zdmc+)',
     '[proto-rel](//evil.example/payload)',
+    '[slash-bs](/\\evil.example/payload)',
+    '[double-bs](\\\\\\\\evil.example/payload)',
+    '[bs-slash](\\\\\\/evil.example/payload)',
+    '[single-bs](\\evil.example/payload)',
     '[https](https://example.com/docs)',
     '[mailto](mailto:support@example.com)',
     '[relative](/knowledge/1#faq)',
@@ -40,6 +44,8 @@ test('renderSafeMarkdown 拒绝危险链接协议但保留安全链接与相对�
   assert.doesNotMatch(html, /href="vbscript:/i)
   assert.doesNotMatch(html, /src="data:image\/svg\+xml/i)
   assert.doesNotMatch(html, /href="\/\/evil\.example/i)
+  assert.doesNotMatch(html, /evil\.example\/payload"/)
+  assert.doesNotMatch(html, /<a\b[^>]*evil\.example/i)
   assert.match(html, /href="https:\/\/example\.com\/docs"/)
   assert.match(html, /href="mailto:support@example\.com"/)
   assert.match(html, /href="\/knowledge\/1#faq"/)

@@ -452,8 +452,8 @@ export function UserPage() {
     onError: handleServerError,
   })
 
-  const exportCSV = async () => {
-    try {
+  const exportCSVMutation = useMutation({
+    mutationFn: async () => {
       const scope =
         selected.length > 0 ? 'selected' : hasFilter ? 'filtered' : 'all'
       const res = await adminApi.post(
@@ -466,17 +466,19 @@ export function UserPage() {
         },
         { responseType: 'blob' }
       )
-      const blob = new Blob([res.data], { type: 'text/csv;charset=utf-8' })
+      return res.data as BlobPart
+    },
+    onSuccess: (csvData) => {
+      const blob = new Blob([csvData], { type: 'text/csv;charset=utf-8' })
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
       a.download = `users_${Date.now()}.csv`
       a.click()
       URL.revokeObjectURL(url)
-    } catch (e) {
-      handleServerError(e)
-    }
-  }
+    },
+    onError: handleServerError,
+  })
 
   const openUsageForUser = (u: User) => {
     navigate({
@@ -525,7 +527,11 @@ export function UserPage() {
             <Button variant='outline' onClick={() => setMailOpen(true)}>
               <Mail className='size-4' /> 发送邮件
             </Button>
-            <Button variant='outline' onClick={exportCSV}>
+            <Button
+              variant='outline'
+              disabled={exportCSVMutation.isPending}
+              onClick={() => exportCSVMutation.mutate()}
+            >
               <Download className='size-4' /> 导出 CSV
             </Button>
             <Button onClick={() => setGenerateOpen(true)}>

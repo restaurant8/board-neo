@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { MultiCheck } from '@/components/multi-check'
 import { Button } from '@/components/ui/button'
 import {
@@ -38,14 +38,16 @@ export function BatchGroupsDialog({
 }) {
   const [mode, setMode] = useState<Mode>('add')
   const [selected, setSelected] = useState<string[]>([])
+  const [prevOpen, setPrevOpen] = useState(open)
 
-  // 每次打开重置表单
-  useEffect(() => {
+  // 每次打开重置表单（避免在 effect 内同步 setState 触发级联渲染）
+  if (open !== prevOpen) {
+    setPrevOpen(open)
     if (open) {
       setMode('add')
       setSelected([])
     }
-  }, [open])
+  }
 
   const activeMode = MODES.find((m) => m.value === mode)!
   // 覆盖模式允许清空（即移除全部权限组）；追加/移除必须选至少一个。

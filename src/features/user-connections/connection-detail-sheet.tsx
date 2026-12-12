@@ -284,7 +284,8 @@ export function ConnectionDetailSheet({
                     </span>
                   </div>
                   <div className='text-[11px] text-muted-foreground'>
-                    涉及 {row.online_region_count || 0} 个城市
+                    涉及 {row.online_region_count || 0} 个
+                    {row.risk_same_province ? '城市' : '省份/地区'}
                   </div>
                 </div>
 

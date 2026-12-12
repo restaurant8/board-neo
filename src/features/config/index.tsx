@@ -363,6 +363,17 @@ export function ConfigPage() {
                         )
                       }}
                     />
+                    <SwitchField label='固定老用户续费价' description='同套餐、同周期续费沿用最近一次已完成购买的套餐费用，不随当前售价涨跌，也不叠加优惠码或用户折扣。余额抵扣不影响固定套餐费用；到期超过续费宽限期后不再保价。' value={v('renewal_price_lock_enable') as boolean} onChange={(b) => set('renewal_price_lock_enable', b)} />
+                    <SelectField
+                      label='固定续费价适用范围'
+                      description='默认仅主站生效。分销价差订单保持分销站现有计价与结算规则。'
+                      value={(v('renewal_price_lock_scope') as string) || 'main'}
+                      onChange={(x) => set('renewal_price_lock_scope', x)}
+                      options={[
+                        { value: 'main', label: '仅主站' },
+                        { value: 'main_and_brand', label: '主站和品牌站' },
+                      ]}
+                    />
                     <SelectField
                       label='月流量重置方式'
                       description='全局流量重置方式，默认每月1号。可以在订阅管理为订阅单独设置。'

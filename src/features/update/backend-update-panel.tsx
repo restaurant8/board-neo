@@ -1,0 +1,358 @@
+import { useEffect, useRef, useState } from 'react'
+import { AxiosError } from 'axios'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ArrowUpCircle, RefreshCw } from 'lucide-react'
+import { toast } from 'sonner'
+import { handleServerError } from '@/lib/handle-server-error'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card'
+import { ConfirmDialog } from '@/components/confirm-dialog'
+import {
+  type BackendRelease,
+  checkBackendUpdate,
+  getBackendUpdateStatus,
+  queueBackendUpdate,
+} from './backend-api'
+import {
+  type TrackedBackendJob,
+  backendUpdateRetryInterval,
+  isBusinessFailError,
+  isMaintenanceOrRestartError,
+  resolveBackendUpdateCompletion,
+} from './backend-state'
+
+const checkKey = ['native-update', 'check']
+const statusKey = ['native-update', 'status']
+
+function formatEventTime(time: string): string {
+  const d = new Date(time)
+  return Number.isNaN(d.getTime()) ? time : d.toLocaleTimeString()
+}
+
+function formatCheckError(error: unknown): string {
+  if (isMaintenanceOrRestartError(error)) {
+    return '服务器正在执行更新或处于维护模式，请稍候自动恢复。'
+  }
+  if (error instanceof AxiosError && error.response?.status === 404) {
+    return '当前后端版本尚未支持原生更新接口（HTTP 404）。'
+  }
+  const message =
+    error instanceof Error && error.message ? error.message : '未知错误'
+  return `检查失败：${message}`
+}
+
+function formatStatusError(error: unknown): {
+  message: string
+  destructive: boolean
+} {
+  if (error instanceof AxiosError) {
+    const httpStatus = error.response?.status
+    if (httpStatus === 401 || httpStatus === 403) {
+      return {
+        message: '当前账号无权读取后端更新进度，已停止自动轮询。',
+        destructive: true,
+      }
+    }
+    if (httpStatus === 404) {
+      return {
+        message: '当前后端版本尚未支持原生更新状态接口（HTTP 404），已停止自动轮询。',
+        destructive: true,
+      }
+    }
+  }
+  if (isBusinessFailError(error)) {
+    const message =
+      error instanceof Error && error.message ? error.message : '未知错误'
+    return {
+      message: `读取更新进度失败：${message}`,
+      destructive: true,
+    }
+  }
+  if (isMaintenanceOrRestartError(error)) {
+    return {
+      message:
+        '暂时无法读取进度，正在重试。维护及替换文件期间可能短暂不可用，请勿重复提交。',
+      destructive: false,
+    }
+  }
+  const message =
+    error instanceof Error && error.message ? error.message : '未知错误'
+  return {
+    message: `暂时无法读取进度（${message}），正在重试。`,
+    destructive: false,
+  }
+}
+
+export function BackendUpdatePanel() {
+  const client = useQueryClient()
+  const [selected, setSelected] = useState<BackendRelease | null>(null)
+  const check = useQuery({
+    queryKey: checkKey,
+    queryFn: checkBackendUpdate,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchInterval: (query) =>
+      query.state.status === 'error'
+        ? backendUpdateRetryInterval(query.state.error)
+        : false,
+  })
+  const updateDisabled = check.data?.enabled === false
+  const status = useQuery({
+    queryKey: statusKey,
+    queryFn: getBackendUpdateStatus,
+    retry: false,
+    refetchInterval: (query) => {
+      if (updateDisabled) return false
+      if (query.state.status === 'error') {
+        return backendUpdateRetryInterval(query.state.error)
+      }
+      return ['queued', 'running'].includes(query.state.data?.job?.state ?? '')
+        ? 5000
+        : 30000
+    },
+  })
+  const useStatusSnapshot =
+    status.data !== undefined &&
+    (check.data === undefined || status.dataUpdatedAt >= check.dataUpdatedAt)
+  const latestSnapshot = useStatusSnapshot ? status.data : check.data
+  const hasSnapshot = latestSnapshot !== undefined
+  const job = latestSnapshot?.job ?? null
+  const previousJob = useRef<TrackedBackendJob>(undefined)
+  const ready = latestSnapshot?.ready ?? false
+  const reasons = latestSnapshot?.reasons ?? []
+  const workerOnline = latestSnapshot?.worker_online
+  const inProgress = ['queued', 'running'].includes(job?.state ?? '')
+  const blocked = inProgress || job?.state === 'recovery_required'
+
+  useEffect(() => {
+    if (!hasSnapshot) return
+    const { shouldInvalidateCheck, nextPrevious } =
+      resolveBackendUpdateCompletion({
+        hasSnapshot,
+        previous: previousJob.current,
+        current: job,
+        checked: check.data?.job,
+        checkError: check.error,
+      })
+    if (shouldInvalidateCheck) {
+      void client.invalidateQueries({ queryKey: checkKey })
+    }
+    previousJob.current = nextPrevious
+  }, [client, hasSnapshot, job, check.error, check.data?.job])
+
+  const execute = useMutation({
+    mutationFn: queueBackendUpdate,
+    onSuccess: async (result) => {
+      await client.cancelQueries({ queryKey: statusKey })
+      client.setQueryData(statusKey, result)
+      setSelected(null)
+      toast.success('更新任务已提交，服务器将自动执行')
+    },
+    onError: (error) => {
+      handleServerError(error)
+      if (isMaintenanceOrRestartError(error)) {
+        void status.refetch()
+      }
+    },
+  })
+
+  const executeDisabled =
+    !check.data?.enabled ||
+    !check.data?.has_update ||
+    !ready ||
+    workerOnline === false ||
+    blocked ||
+    check.isError ||
+    status.isError ||
+    execute.isPending
+
+  const statusErrorInfo = status.error ? formatStatusError(status.error) : null
+
+  return (
+    <>
+      <Card>
+        <CardHeader>
+          <div className='flex flex-wrap items-center justify-between gap-3'>
+            <CardTitle className='flex items-center gap-2'>
+              Xboard 后端更新{' '}
+              <Badge variant='secondary'>{check.data?.channel ?? 'dev'}</Badge>
+            </CardTitle>
+            <Button
+              variant='outline'
+              disabled={check.isFetching || inProgress}
+              onClick={() => {
+                void check.refetch()
+                void status.refetch()
+              }}
+            >
+              <RefreshCw
+                className={`size-4 ${check.isFetching ? 'animate-spin' : ''}`}
+              />
+              检查更新
+            </Button>
+          </div>
+          <CardDescription>
+            GitHub 构建完成后才会出现新版本。更新包含后端、PHP
+            依赖和内嵌管理前端，由你确认后安装。
+          </CardDescription>
+        </CardHeader>
+        <CardContent className='space-y-4'>
+          {check.isLoading && <p>正在检查发布版本...</p>}
+          {check.error && (
+            <p className='text-sm text-destructive'>
+              {formatCheckError(check.error)}
+            </p>
+          )}
+          {check.data && (
+            <>
+              <div className='grid gap-3 text-sm sm:grid-cols-2'>
+                <div className='space-y-1'>
+                  <p className='text-muted-foreground'>当前版本</p>
+                  <code className='break-all'>
+                    {check.data.current_version}
+                  </code>
+                </div>
+                <div className='space-y-1'>
+                  <p className='text-muted-foreground'>最新构建</p>
+                  <code className='break-all'>
+                    {check.data.latest?.version ?? '暂无已完成的发布'}
+                  </code>
+                </div>
+              </div>
+              {check.data.latest && (
+                <details className='rounded border p-3 text-sm'>
+                  <summary className='cursor-pointer'>
+                    构建信息及更新说明
+                  </summary>
+                  <div className='mt-3 space-y-2 break-all'>
+                    <p>后端提交：{check.data.latest.commit}</p>
+                    <p>管理前端提交：{check.data.latest.admin_commit}</p>
+                    <p>发布时间：{check.data.latest.published_at}</p>
+                    <p className='whitespace-pre-wrap'>
+                      {check.data.latest.notes || '暂无更新说明'}
+                    </p>
+                  </div>
+                </details>
+              )}
+              {!check.data.enabled && (
+                <p className='text-sm text-amber-600 dark:text-amber-500'>
+                  服务器未启用原生更新功能，已暂停自动状态轮询，请在服务器更新配置中开启后再操作。
+                </p>
+              )}
+              {!!reasons.length && (
+                <ul className='list-inside list-disc text-sm text-muted-foreground'>
+                  {reasons.map((reason, index) => (
+                    <li key={`${reason}-${index}`}>{reason}</li>
+                  ))}
+                </ul>
+              )}
+              <Button
+                disabled={executeDisabled}
+                onClick={() => setSelected(check.data?.latest ?? null)}
+              >
+                <ArrowUpCircle className='size-4' /> 确认更新后端
+              </Button>
+              {check.data.enabled &&
+                !check.data.has_update &&
+                check.data.latest && (
+                  <p className='text-sm text-muted-foreground'>
+                    已是最新发布版本。
+                  </p>
+                )}
+            </>
+          )}
+          {job && (
+            <div
+              className={
+                job.state === 'recovery_required'
+                  ? 'space-y-2 rounded border border-destructive/60 bg-destructive/10 p-3 text-sm'
+                  : 'space-y-2 rounded border p-3 text-sm'
+              }
+              aria-live='polite'
+            >
+              <p
+                className={
+                  job.state === 'recovery_required'
+                    ? 'font-semibold text-destructive'
+                    : 'font-medium'
+                }
+              >
+                {job.state === 'succeeded'
+                  ? '更新成功'
+                  : job.state === 'recovery_required'
+                    ? '更新失败 · 需要人工恢复'
+                    : job.state === 'failed'
+                      ? '更新失败'
+                      : '更新进度'}
+              </p>
+              <code className='block break-all'>{job.version}</code>
+              <p>{job.message}</p>
+              {job.state === 'recovery_required' && (
+                <p className='text-destructive'>
+                  服务器可能仍处于维护模式，请登录服务器检查数据库与代码备份并完成人工恢复；恢复完成后可点击右上角「检查更新」刷新状态。
+                </p>
+              )}
+              {job.state === 'succeeded' && (
+                <Button size='sm' onClick={() => window.location.reload()}>
+                  刷新面板
+                </Button>
+              )}
+              {(job.events ?? []).map((event, index) => (
+                <p
+                  className='text-muted-foreground'
+                  key={`${event.time}-${index}`}
+                >
+                  {formatEventTime(event.time)} {event.message}
+                </p>
+              ))}
+              <p className='text-muted-foreground'>任务编号：{job.id}</p>
+            </div>
+          )}
+          {statusErrorInfo && (
+            <p
+              className={
+                statusErrorInfo.destructive
+                  ? 'text-sm text-destructive'
+                  : 'text-sm text-muted-foreground'
+              }
+            >
+              {statusErrorInfo.message}
+            </p>
+          )}
+        </CardContent>
+      </Card>
+      <ConfirmDialog
+        open={selected !== null}
+        onOpenChange={(open) => {
+          if (!open && !execute.isPending) setSelected(null)
+        }}
+        title='确认更新 Xboard 后端'
+        desc={
+          <div className='space-y-2'>
+            <p className='break-all'>目标版本：{selected?.version}</p>
+            <p>
+              服务器会进入维护模式，备份数据库和代码，再安装发布包并迁移数据库。更新期间网站及队列任务会暂停。
+            </p>
+            <p>
+              数据库迁移开始后若发生失败，网站将保留维护模式，需要在服务器检查备份并恢复。
+            </p>
+          </div>
+        }
+        confirmText='备份并开始更新'
+        cancelBtnText='取消'
+        disabled={executeDisabled || !selected}
+        isLoading={execute.isPending}
+        handleConfirm={() => {
+          if (selected && !executeDisabled) execute.mutate(selected)
+        }}
+      />
+    </>
+  )
+}

@@ -2,6 +2,11 @@ import { AxiosError } from 'axios'
 import { toast } from 'sonner'
 
 export function handleServerError(error: unknown) {
+  if (error instanceof AxiosError && error.response?.status === 401) {
+    // 401 登录失效由全局 QueryCache / MutationCache 统一提示并跳转，避免重复 Toast
+    return
+  }
+
   if (import.meta.env.DEV) {
     // eslint-disable-next-line no-console
     console.log(error)

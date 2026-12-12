@@ -61,9 +61,7 @@ export function TrafficStatPage() {
   const [syncedUrlUser, setSyncedUrlUser] = useState(urlUser)
   if (urlUser !== syncedUrlUser) {
     setSyncedUrlUser(urlUser)
-    if (urlUser !== undefined) {
-      setUserKeyword(urlUser)
-    }
+    setUserKeyword(urlUser ?? '')
   }
   const tab: 'diagnostics' | 'audit' = tabParam ?? 'diagnostics'
   const setTab = (v: 'diagnostics' | 'audit') =>

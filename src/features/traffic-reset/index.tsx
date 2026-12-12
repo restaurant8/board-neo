@@ -205,7 +205,7 @@ export function TrafficResetPage() {
             <TableHeader>
               <TableRow>
                 <TableHead className='w-16'>ID</TableHead>
-                <TableHead>用户</TableHead>
+                <TableHead className='min-w-44 whitespace-nowrap'>用户</TableHead>
                 <TableHead>类型</TableHead>
                 <TableHead>来源</TableHead>
                 <TableHead>重置前 → 重置后</TableHead>
@@ -224,8 +224,13 @@ export function TrafficResetPage() {
                 logs.map((log) => (
                   <TableRow key={log.id}>
                     <TableCell>{log.id}</TableCell>
-                    <TableCell>
-                      <UserEmailLink email={log.user_email} className='font-medium' />
+                    <TableCell className='min-w-44 whitespace-nowrap'>
+                      <div title={log.user_email}>
+                        <UserEmailLink
+                          email={log.user_email}
+                          className='inline-block max-w-[240px] truncate align-bottom font-medium break-normal'
+                        />
+                      </div>
                       <div className='text-xs text-muted-foreground'>
                         ID {log.user_id}
                       </div>

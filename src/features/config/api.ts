@@ -54,6 +54,8 @@ export type ConfigData = {
     plan_change_enable?: boolean
     /** 当前套餐过期后仍可续费的天数；0 表示到期即关闭。 */
     renew_grace_days?: number
+    renewal_price_lock_enable?: boolean
+    renewal_price_lock_scope?: 'main' | 'main_and_brand'
     reset_traffic_method?: number
     surplus_enable?: boolean
     new_order_event_id?: number
@@ -93,6 +95,7 @@ export type ConfigData = {
     traffic_stats_audit_retention_days?: number
     traffic_stats_server_retention_days?: number
     device_limit_mode?: number
+    online_conn_risk_same_province?: boolean
     server_ws_enable?: boolean
     server_ws_url?: string
     cloudflare_dns_api_token?: string

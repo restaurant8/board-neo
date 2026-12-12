@@ -44,6 +44,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import {
   Select,
   SelectContent,
@@ -51,6 +52,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
 import {
   Table,
   TableBody,
@@ -85,9 +87,11 @@ import {
   type RiskLevel,
   type RiskRuleCode,
   fetchOnlineConnections,
+  updateSameProvinceRiskSetting,
 } from './api'
 import { ConnectionDetailSheet } from './connection-detail-sheet'
 import { SpeedLimitDialog } from './speed-limit-dialog'
+import { syncSameProvinceRiskSettingWithStatus } from './risk-setting'
 import {
   buildExactIpFilterState,
   reconcileDetailSnapshot,
@@ -261,8 +265,9 @@ export function UserConnectionsPage() {
     refetch,
   } = useQuery({
     queryKey: ['user-online-connections', queryParams],
-    queryFn: () => fetchOnlineConnections(queryParams),
+    queryFn: ({ signal }) => fetchOnlineConnections(queryParams, { signal }),
     enabled: activeTab === 'realtime',
+    retry: false,
     refetchInterval:
       activeTab === 'realtime' && refreshMs > 0 ? refreshMs : false,
   })
@@ -303,8 +308,36 @@ export function UserConnectionsPage() {
     onError: handleServerError,
   })
 
+  const sameProvinceRiskMutation = useMutation({
+    mutationFn: (enabled: boolean) => updateSameProvinceRiskSetting(enabled),
+    onSuccess: async (_, enabled) => {
+      const syncStatus = await syncSameProvinceRiskSettingWithStatus(
+        queryClient,
+        enabled
+      )
+      if (syncStatus === 'synced') {
+        toast.success(
+          enabled
+            ? '已开启「同省跨市风控」：同一省份不同城市同时在线也会触发异地预警'
+            : '已关闭「同省跨市风控」：同省内不同城市不触发异地风控，仅跨省触发'
+        )
+      } else if (syncStatus === 'failed') {
+        toast.warning('设置已保存，但实时风控数据刷新失败，请手动刷新重试')
+      }
+    },
+    onError: handleServerError,
+  })
+
   const summary = data?.summary
+  const sameProvinceRisk = Boolean(summary?.risk_same_province)
   const nodes = data?.nodes ?? []
+  const selectedNode =
+    serverId !== ALL ? nodes.find((n) => String(n.id) === serverId) : undefined
+  const shareDenom =
+    selectedNode && selectedNode.user_connections > 0
+      ? selectedNode.user_connections
+      : (summary?.total_user_connections ?? 0)
+  const hasShareDenom = shareDenom > 0
   const activeNodes = nodes.filter(
     (n) =>
       n.effective_connections > 0 || n.online_users > 0 || n.online_ips > 0
@@ -313,6 +346,9 @@ export function UserConnectionsPage() {
   const rows = data?.list ?? []
   const total = data?.total ?? 0
   const totalPages = Math.max(1, Math.ceil(total / pageSize))
+  if (data !== undefined && !isFetching && page > totalPages) {
+    setPage(totalPages)
+  }
 
   const {
     activeRow: activeDetailRow,
@@ -369,6 +405,21 @@ export function UserConnectionsPage() {
     setMinConnInput('')
     setAppliedMinConn(undefined)
     setOnlyOverLimit(false)
+    if (
+      urlKeyword !== undefined ||
+      urlUserId !== undefined ||
+      urlServerId !== undefined
+    ) {
+      navigate({
+        search: (prev) => ({
+          ...prev,
+          keyword: undefined,
+          user_id: undefined,
+          server_id: undefined,
+        }),
+        replace: true,
+      })
+    }
   }
 
   const hasActiveFilters =
@@ -436,7 +487,30 @@ export function UserConnectionsPage() {
           </div>
 
           {activeTab === 'realtime' && (
-            <div className='flex flex-wrap items-center gap-2'>
+            <div className='flex flex-wrap items-center gap-2.5'>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <div className='flex h-9 items-center gap-2 rounded-md border bg-card px-3'>
+                    <Switch
+                      id='online-conn-same-province-risk'
+                      checked={sameProvinceRisk}
+                      disabled={!data || sameProvinceRiskMutation.isPending}
+                      onCheckedChange={(checked) =>
+                        sameProvinceRiskMutation.mutate(checked)
+                      }
+                    />
+                    <Label
+                      htmlFor='online-conn-same-province-risk'
+                      className='cursor-pointer text-xs whitespace-nowrap'
+                    >
+                      同省跨市风控
+                    </Label>
+                  </div>
+                </TooltipTrigger>
+                <TooltipContent className='max-w-xs text-xs'>
+                  关闭时（默认）：同一省份内不同城市（如江苏徐州与江苏南通）不触发异地共享风控，仅跨省触发；开启后：同省不同市也会触发异地预警。
+                </TooltipContent>
+              </Tooltip>
               {dataUpdatedAt > 0 && (
                 <span className='text-xs text-muted-foreground'>
                   更新于{' '}
@@ -1014,10 +1088,6 @@ export function UserConnectionsPage() {
                 </TableRow>
               ) : rows.length > 0 ? (
                 rows.map((row) => {
-                  const totalSysConn = Math.max(
-                    1,
-                    summary?.total_user_connections ?? 0
-                  )
                   const displayReported =
                     serverId !== ALL
                       ? row.filtered_connections_reported
@@ -1026,14 +1096,11 @@ export function UserConnectionsPage() {
                     serverId !== ALL
                       ? row.filtered_connections
                       : row.total_connections
+                  const showConnShare =
+                    hasShareDenom && displayConn != null && displayConn > 0
                   const connSharePct =
-                    displayReported &&
-                    row.total_connections != null &&
-                    (summary?.total_user_connections ?? 0) > 0
-                      ? Math.min(
-                          100,
-                          (row.total_connections / totalSysConn) * 100
-                        )
+                    displayReported && showConnShare
+                      ? Math.min(100, (displayConn / shareDenom) * 100)
                       : 0
 
                   return (
@@ -1203,15 +1270,13 @@ export function UserConnectionsPage() {
                                 <span className='text-[11px] text-muted-foreground'>
                                   部分上报
                                 </span>
-                              ) : (summary?.total_user_connections ?? 0) > 0 &&
-                                displayConn > 0 ? (
+                              ) : showConnShare ? (
                                 <span className='text-xs text-muted-foreground tabular-nums'>
                                   {connSharePct.toFixed(1)}%
                                 </span>
                               ) : null}
                             </div>
-                            {(summary?.total_user_connections ?? 0) > 0 &&
-                              displayConn > 0 && (
+                            {showConnShare && (
                                 <div className='h-1.5 w-full overflow-hidden rounded-full bg-secondary'>
                                   <div
                                     className={cn(
@@ -1257,7 +1322,8 @@ export function UserConnectionsPage() {
                           </Badge>
                           {row.online_region_count >= 2 && (
                             <span className='text-[11px] font-medium text-amber-600 dark:text-amber-500'>
-                              {row.online_region_count} 城同时在线
+                              {row.online_region_count}{' '}
+                              {row.risk_same_province ? '城' : '省/区'}同时在线
                             </span>
                           )}
                         </div>

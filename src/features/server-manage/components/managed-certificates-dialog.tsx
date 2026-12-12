@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { toast } from 'sonner'
+import { handleServerError } from '@/lib/handle-server-error'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -67,13 +68,16 @@ function DomainRow({
       configureManagedCertificate({
         domain: row.domain,
         enabled,
-        additional_names: names.split(/[\s,，]+/).filter(Boolean),
+        additional_names: enabled
+          ? names.split(/[\s,，]+/).filter(Boolean)
+          : row.additional_names,
       }),
-    onSuccess: async () => {
+    onSuccess: async (_, enabled) => {
       await refresh()
       setDraft(null)
+      toast.success(enabled ? '托管配置已保存' : '已关闭自动托管')
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: handleServerError,
   })
   const retry = useMutation({
     mutationFn: () => retryManagedCertificate(row.domain),
@@ -81,7 +85,7 @@ function DomainRow({
       await refresh()
       toast.success('已安排重新检查')
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: handleServerError,
   })
   const unknownExpiry = row.nodes.filter(
     (node) => node.expires_at == null

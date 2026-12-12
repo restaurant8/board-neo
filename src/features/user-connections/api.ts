@@ -1,4 +1,6 @@
-import { get } from '@/lib/api-client'
+import { type AxiosRequestConfig } from 'axios'
+import { get, post } from '@/lib/api-client'
+import { withRiskRegionMode } from './risk-setting'
 
 export type OnlineConnectionOrderBy =
   | 'connections'
@@ -45,7 +47,7 @@ export type OnlineConnSummary = {
   critical_risk_users: number
   /** 预警用户数（35 <= risk_score < 70）。 */
   warning_risk_users: number
-  /** 当前跨城市同时在线用户数。 */
+  /** 当前异地同时在线用户数（默认跨省，开启同省跨市风控后含同省跨市）。 */
   multi_region_users: number
   /** 当前存在多账号共用的客户端 IP 数量。 */
   shared_ip_groups: number
@@ -53,6 +55,8 @@ export type OnlineConnSummary = {
   unreported_users: number
   /** 是否已有节点上报真实单用户并发连接数（user_conns 字段）。 */
   has_connection_report: boolean
+  /** 全站总开关：同省不同市是否触发异地风控（默认 false = 同省不风控）。 */
+  risk_same_province?: boolean
 }
 
 export type OnlineNodeStat = {
@@ -119,6 +123,8 @@ export type OnlineConnectionRow = {
   avg_connections_per_ip: number | null
   online_devices: number
   online_region_count: number
+  /** 本条记录生成时的地域统计口径；保留快照时不随全局开关改变。 */
+  risk_same_province: boolean
   online_cities: string[]
   is_over_limit: boolean
   node_count: number
@@ -158,17 +164,31 @@ export type OnlineConnectionsParams = {
 export const RISK_RULE_LABELS: Record<RiskRuleCode, string> = {
   high_concurrency: '极端 / 高并发连接',
   dense_per_ip: '单 IP 密集连接',
-  multi_region: '跨城异地同时在线',
+  multi_region: '跨省 / 跨城异地同时在线',
   device_over_limit: '套餐设备超限',
   multi_node_fanout: '多节点并发扇出',
   shared_client_ip: '同客户端 IP 串号',
 }
 
 /** GET /user/onlineConnections — 实时单用户并发连接数 + 在线设备 IP + 所连节点明细 + 风控评估。 */
-export function fetchOnlineConnections(params: OnlineConnectionsParams) {
+export function fetchOnlineConnections(
+  params: OnlineConnectionsParams,
+  cfg?: AxiosRequestConfig
+) {
   const clean: Record<string, unknown> = {}
   Object.entries(params).forEach(([k, v]) => {
     if (v !== undefined && v !== '' && v !== null) clean[k] = v
   })
-  return get<OnlineConnectionsResult>('/user/onlineConnections', clean)
+  return get<OnlineConnectionsResult>(
+    '/user/onlineConnections',
+    clean,
+    cfg
+  ).then(withRiskRegionMode)
+}
+
+/** POST /config/save — 切换「同省不同市是否触发异地风控」全站总开关。 */
+export function updateSameProvinceRiskSetting(enabled: boolean) {
+  return post<boolean>('/config/save', {
+    online_conn_risk_same_province: enabled,
+  })
 }

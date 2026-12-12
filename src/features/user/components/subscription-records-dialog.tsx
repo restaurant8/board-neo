@@ -533,16 +533,29 @@ function RecordsPanelContent({
                   <ArrowLeft className='size-4' /> 返回全部
                 </Button>
               )}
-              <Button
-                variant='destructive'
-                size='sm'
-                className='ms-auto'
-                disabled={summaryQuery.isPending || summaryQuery.isError}
-                onClick={() => setClearTarget({ kind: 'filtered', keyword })}
+              <span
+                className='ms-auto inline-flex'
+                title={
+                  keywordInput.trim() !== keyword
+                    ? '输入框关键词尚未点击查询生效，请先点击查询'
+                    : undefined
+                }
               >
-                <Trash2 className='size-4' />
-                {keyword ? '清理筛选结果' : '清空全部'}
-              </Button>
+                <Button
+                  variant='destructive'
+                  size='sm'
+                  disabled={
+                    summaryQuery.isPending ||
+                    summaryQuery.isFetching ||
+                    summaryQuery.isError ||
+                    keywordInput.trim() !== keyword
+                  }
+                  onClick={() => setClearTarget({ kind: 'filtered', keyword })}
+                >
+                  <Trash2 className='size-4' />
+                  {keyword ? '清理筛选结果' : '清空全部'}
+                </Button>
+              </span>
               <Button
                 variant='outline'
                 size='sm'

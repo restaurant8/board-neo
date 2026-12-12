@@ -15,6 +15,17 @@ const defaultValidateLink = mdParser.validateLink.bind(mdParser)
 mdParser.validateLink = (url: string): boolean => {
   const trimmed = url.trim()
   if (!trimmed || !defaultValidateLink(trimmed)) return false
+  // markdown-it 在 validateLink 之前可能已通过 normalizeLink 将 `\` 编码为 `%5C`，
+  // 需同时对原始字符串和还原 `%5C` 后的前缀做拦截，对称封堵 `//`、`/\`、`\/`、`\\` 与 `\`。
+  const backslashNormalized = trimmed.replace(/%5c/gi, '\\')
+  if (
+    /^[\\/][\\/]/.test(trimmed) ||
+    trimmed.startsWith('\\') ||
+    /^[\\/][\\/]/.test(backslashNormalized) ||
+    backslashNormalized.startsWith('\\')
+  ) {
+    return false
+  }
 
   if (
     trimmed.startsWith('/') ||
@@ -23,7 +34,7 @@ mdParser.validateLink = (url: string): boolean => {
     trimmed.startsWith('./') ||
     trimmed.startsWith('../')
   ) {
-    return !trimmed.startsWith('//')
+    return true
   }
 
   if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) {
