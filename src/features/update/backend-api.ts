@@ -4,12 +4,15 @@ export type BackendRelease = {
   version: string
   sha256: string
   commit: string
-  admin_commit: string
-  published_at: string
+  admin_commit: string | null
+  published_at?: string
   notes: string
 }
 
+type UpdateMode = 'release' | 'octane_git'
+
 export type BackendUpdateJob = {
+  mode?: UpdateMode
   id: string
   version: string
   state: 'queued' | 'running' | 'succeeded' | 'failed' | 'recovery_required'
@@ -21,6 +24,7 @@ export type BackendUpdateJob = {
 }
 
 export type BackendUpdateStatus = {
+  mode?: UpdateMode
   job: BackendUpdateJob | null
   worker_online: boolean
   ready: boolean

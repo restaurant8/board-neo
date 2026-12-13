@@ -62,7 +62,8 @@ function formatStatusError(error: unknown): {
     }
     if (httpStatus === 404) {
       return {
-        message: '当前后端版本尚未支持原生更新状态接口（HTTP 404），已停止自动轮询。',
+        message:
+          '当前后端版本尚未支持原生更新状态接口（HTTP 404），已停止自动轮询。',
         destructive: true,
       }
     }
@@ -124,6 +125,9 @@ export function BackendUpdatePanel() {
   const latestSnapshot = useStatusSnapshot ? status.data : check.data
   const hasSnapshot = latestSnapshot !== undefined
   const job = latestSnapshot?.job ?? null
+  const mode = check.data?.mode ?? status.data?.mode
+  const gitMode = mode === 'octane_git'
+  const gitJob = (job?.mode ?? mode) === 'octane_git'
   const previousJob = useRef<TrackedBackendJob>(undefined)
   const ready = latestSnapshot?.ready ?? false
   const reasons = latestSnapshot?.reasons ?? []
@@ -199,8 +203,11 @@ export function BackendUpdatePanel() {
             </Button>
           </div>
           <CardDescription>
-            GitHub 构建完成后才会出现新版本。更新包含后端、PHP
-            依赖和内嵌管理前端，由你确认后安装。
+            {gitMode
+              ? '从 origin/dev 更新后端和内嵌后台。数据库迁移完成后自动重载 Octane 并重启 Horizon。'
+              : mode === 'release' || check.data
+                ? 'GitHub 构建完成后才会出现新版本。更新包含后端、PHP 依赖和内嵌管理前端，由你确认后安装。'
+                : '检查服务器更新配置和任务进度。'}
           </CardDescription>
         </CardHeader>
         <CardContent className='space-y-4'>
@@ -210,7 +217,7 @@ export function BackendUpdatePanel() {
               {formatCheckError(check.error)}
             </p>
           )}
-          {check.data && (
+          {check.data && !check.isError && (
             <>
               <div className='grid gap-3 text-sm sm:grid-cols-2'>
                 <div className='space-y-1'>
@@ -220,21 +227,28 @@ export function BackendUpdatePanel() {
                   </code>
                 </div>
                 <div className='space-y-1'>
-                  <p className='text-muted-foreground'>最新构建</p>
+                  <p className='text-muted-foreground'>
+                    {gitMode ? 'origin/dev 提交' : '最新构建'}
+                  </p>
                   <code className='break-all'>
-                    {check.data.latest?.version ?? '暂无已完成的发布'}
+                    {check.data.latest?.version ??
+                      (gitMode && check.data.enabled
+                        ? '与当前版本一致'
+                        : '暂无可用版本')}
                   </code>
                 </div>
               </div>
               {check.data.latest && (
                 <details className='rounded border p-3 text-sm'>
-                  <summary className='cursor-pointer'>
-                    构建信息及更新说明
-                  </summary>
+                  <summary className='cursor-pointer'>版本信息</summary>
                   <div className='mt-3 space-y-2 break-all'>
                     <p>后端提交：{check.data.latest.commit}</p>
-                    <p>管理前端提交：{check.data.latest.admin_commit}</p>
-                    <p>发布时间：{check.data.latest.published_at}</p>
+                    {check.data.latest.admin_commit && (
+                      <p>管理前端提交：{check.data.latest.admin_commit}</p>
+                    )}
+                    {check.data.latest.published_at && (
+                      <p>发布时间：{check.data.latest.published_at}</p>
+                    )}
                     <p className='whitespace-pre-wrap'>
                       {check.data.latest.notes || '暂无更新说明'}
                     </p>
@@ -261,6 +275,7 @@ export function BackendUpdatePanel() {
               </Button>
               {check.data.enabled &&
                 !check.data.has_update &&
+                !gitMode &&
                 check.data.latest && (
                   <p className='text-sm text-muted-foreground'>
                     已是最新发布版本。
@@ -295,9 +310,28 @@ export function BackendUpdatePanel() {
               <code className='block break-all'>{job.version}</code>
               <p>{job.message}</p>
               {job.state === 'recovery_required' && (
-                <p className='text-destructive'>
-                  服务器可能仍处于维护模式，请登录服务器检查数据库与代码备份并完成人工恢复；恢复完成后可点击右上角「检查更新」刷新状态。
-                </p>
+                <div className='space-y-2 text-destructive'>
+                  {gitJob ? (
+                    <>
+                      <p>
+                        请保持维护模式，核对任务目录中的 git.json、commands.log
+                        和数据库备份。恢复代码、子模块、依赖和数据库后，先在服务器校正版本。
+                      </p>
+                      <code className='block break-all'>
+                        php artisan native-update:finish-recovery {job.id}{' '}
+                        --sync-git-version
+                      </code>
+                      <p>
+                        然后重启 Octane 和 Horizon，验证服务后开放网站，再去掉
+                        --sync-git-version 执行一次上面的命令解除阻塞。
+                      </p>
+                    </>
+                  ) : (
+                    <p>
+                      请登录服务器检查数据库与代码备份，完成人工恢复后点击「检查更新」刷新状态。
+                    </p>
+                  )}
+                </div>
               )}
               {job.state === 'succeeded' && (
                 <Button size='sm' onClick={() => window.location.reload()}>
@@ -338,10 +372,14 @@ export function BackendUpdatePanel() {
           <div className='space-y-2'>
             <p className='break-all'>目标版本：{selected?.version}</p>
             <p>
-              服务器会进入维护模式，备份数据库和代码，再安装发布包并迁移数据库。更新期间网站及队列任务会暂停。
+              {gitMode
+                ? '服务器会进入维护模式，备份数据库并记录原 Git 提交，再同步后台子模块、迁移数据库和重载服务。'
+                : '服务器会进入维护模式，备份数据库和代码，再安装发布包并迁移数据库。更新期间网站及队列任务会暂停。'}
             </p>
             <p>
-              数据库迁移开始后若发生失败，网站将保留维护模式，需要在服务器检查备份并恢复。
+              {gitMode
+                ? '从开始合并 Git 提交起，任何步骤失败都会保留维护模式，包括同步子模块和安装依赖。服务器不会自动回滚，需要人工检查并恢复。'
+                : '数据库迁移开始后若发生失败，网站将保留维护模式，需要在服务器检查备份并恢复。'}
             </p>
           </div>
         }
