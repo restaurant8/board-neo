@@ -127,6 +127,7 @@ export function BackendUpdatePanel() {
   const job = latestSnapshot?.job ?? null
   const mode = check.data?.mode ?? status.data?.mode
   const gitMode = mode === 'octane_git'
+  const manageWs = gitMode && latestSnapshot?.manage_ws
   const gitJob = (job?.mode ?? mode) === 'octane_git'
   const previousJob = useRef<TrackedBackendJob>(undefined)
   const ready = latestSnapshot?.ready ?? false
@@ -204,10 +205,11 @@ export function BackendUpdatePanel() {
           </div>
           <CardDescription>
             {gitMode
-              ? '从 origin/dev 更新后端和内嵌后台。数据库迁移完成后自动重载 Octane 并重启 Horizon。'
+              ? '从 origin/dev 更新后端和内嵌后台。迁移完成后热重载 Octane，保留主进程，并重启 Horizon。'
               : mode === 'release' || check.data
                 ? 'GitHub 构建完成后才会出现新版本。更新包含后端、PHP 依赖和内嵌管理前端，由你确认后安装。'
                 : '检查服务器更新配置和任务进度。'}
+            {manageWs && ' 已启用 WebSocket 自动更新。'}
           </CardDescription>
         </CardHeader>
         <CardContent className='space-y-4'>
@@ -322,8 +324,11 @@ export function BackendUpdatePanel() {
                         --sync-git-version
                       </code>
                       <p>
-                        然后重启 Octane 和 Horizon，验证服务后开放网站，再去掉
-                        --sync-git-version 执行一次上面的命令解除阻塞。
+                        然后执行 <code>php artisan octane:reload</code> 热重载
+                        Octane，重启 Horizon
+                        {manageWs && '，检查 WebSocket 是否恢复'}
+                        。验证服务后开放网站，再去掉 --sync-git-version
+                        执行一次上面的命令解除阻塞。
                       </p>
                     </>
                   ) : (
@@ -376,6 +381,13 @@ export function BackendUpdatePanel() {
                 ? '服务器会进入维护模式，备份数据库并记录原 Git 提交，再同步后台子模块、迁移数据库和重载服务。'
                 : '服务器会进入维护模式，备份数据库和代码，再安装发布包并迁移数据库。更新期间网站及队列任务会暂停。'}
             </p>
+            {manageWs && (
+              <p>
+                维护期间 WebSocket
+                会断开，节点需在服务恢复后重连。请确认守护进程已开启自动重启。更新器会验证新版
+                WebSocket 进程就绪后再开放网站。
+              </p>
+            )}
             <p>
               {gitMode
                 ? '从开始合并 Git 提交起，任何步骤失败都会保留维护模式，包括同步子模块和安装依赖。服务器不会自动回滚，需要人工检查并恢复。'

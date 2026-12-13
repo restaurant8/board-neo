@@ -24,6 +24,7 @@ export type BackendUpdateJob = {
 }
 
 export type BackendUpdateStatus = {
+  manage_ws?: boolean
   mode?: UpdateMode
   job: BackendUpdateJob | null
   worker_online: boolean
