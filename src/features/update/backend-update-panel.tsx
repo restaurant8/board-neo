@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AxiosError } from 'axios'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowUpCircle, RefreshCw } from 'lucide-react'
+import { ArrowUpCircle, RefreshCw, Server } from 'lucide-react'
 import { toast } from 'sonner'
 import { handleServerError } from '@/lib/handle-server-error'
 import { Badge } from '@/components/ui/badge'
@@ -182,14 +182,16 @@ export function BackendUpdatePanel() {
 
   return (
     <>
-      <Card>
-        <CardHeader>
-          <div className='flex flex-wrap items-center justify-between gap-3'>
-            <CardTitle className='flex items-center gap-2'>
+      <Card className='flex min-w-0 flex-col gap-4 p-4 shadow-sm sm:p-5'>
+        <CardHeader className='space-y-2 p-0'>
+          <div className='flex flex-wrap items-center justify-between gap-2'>
+            <CardTitle className='flex flex-wrap items-center gap-2 leading-snug'>
+              <Server className='size-5 text-muted-foreground' />
               Xboard 后端更新{' '}
               <Badge variant='secondary'>{check.data?.channel ?? 'dev'}</Badge>
             </CardTitle>
             <Button
+              size='sm'
               variant='outline'
               disabled={check.isFetching || inProgress}
               onClick={() => {
@@ -205,14 +207,13 @@ export function BackendUpdatePanel() {
           </div>
           <CardDescription>
             {gitMode
-              ? '从 origin/dev 更新后端和内嵌后台。迁移完成后热重载 Octane，保留主进程，并重启 Horizon。'
+              ? '从 origin/dev 同步后端和内嵌后台。更新前自动备份数据库，完成后检查服务状态。'
               : mode === 'release' || check.data
                 ? 'GitHub 构建完成后才会出现新版本。更新包含后端、PHP 依赖和内嵌管理前端，由你确认后安装。'
                 : '检查服务器更新配置和任务进度。'}
-            {manageWs && ' 已启用 WebSocket 自动更新。'}
           </CardDescription>
         </CardHeader>
-        <CardContent className='space-y-4'>
+        <CardContent className='flex min-w-0 flex-1 flex-col gap-3 p-0 text-sm [overflow-wrap:anywhere]'>
           {check.isLoading && <p>正在检查发布版本...</p>}
           {check.error && (
             <p className='text-sm text-destructive'>
@@ -221,7 +222,7 @@ export function BackendUpdatePanel() {
           )}
           {check.data && !check.isError && (
             <>
-              <div className='grid gap-3 text-sm sm:grid-cols-2'>
+              <div className='grid grid-cols-2 gap-3 rounded-lg bg-muted/60 p-3 text-sm'>
                 <div className='space-y-1'>
                   <p className='text-muted-foreground'>当前版本</p>
                   <code className='break-all'>
@@ -240,6 +241,16 @@ export function BackendUpdatePanel() {
                   </code>
                 </div>
               </div>
+              {gitMode && check.data.enabled && (
+                <dl className='grid grid-cols-[auto_1fr] gap-x-5 gap-y-1.5'>
+                  <dt className='text-muted-foreground'>Octane</dt>
+                  <dd>热重载，保留主进程</dd>
+                  <dt className='text-muted-foreground'>Horizon</dt>
+                  <dd>自动重启</dd>
+                  <dt className='text-muted-foreground'>WebSocket</dt>
+                  <dd>{manageWs ? '已启用自动更新' : '未启用自动更新'}</dd>
+                </dl>
+              )}
               {check.data.latest && (
                 <details className='rounded border p-3 text-sm'>
                   <summary className='cursor-pointer'>版本信息</summary>
@@ -269,12 +280,23 @@ export function BackendUpdatePanel() {
                   ))}
                 </ul>
               )}
-              <Button
-                disabled={executeDisabled}
-                onClick={() => setSelected(check.data?.latest ?? null)}
-              >
-                <ArrowUpCircle className='size-4' /> 确认更新后端
-              </Button>
+              <div className='mt-auto flex flex-wrap items-center justify-between gap-2'>
+                {workerOnline !== undefined && (
+                  <span className='flex items-center gap-2 text-sm'>
+                    <span
+                      aria-hidden
+                      className={`size-2 rounded-full ${workerOnline ? 'bg-emerald-500' : 'bg-amber-500'}`}
+                    />
+                    {workerOnline ? '更新器在线' : '更新器离线'}
+                  </span>
+                )}
+                <Button
+                  disabled={executeDisabled}
+                  onClick={() => setSelected(check.data?.latest ?? null)}
+                >
+                  <ArrowUpCircle className='size-4' /> 确认更新后端
+                </Button>
+              </div>
               {check.data.enabled &&
                 !check.data.has_update &&
                 !gitMode &&
@@ -343,14 +365,16 @@ export function BackendUpdatePanel() {
                   刷新面板
                 </Button>
               )}
-              {(job.events ?? []).map((event, index) => (
-                <p
-                  className='text-muted-foreground'
-                  key={`${event.time}-${index}`}
-                >
-                  {formatEventTime(event.time)} {event.message}
-                </p>
-              ))}
+              <div className='max-h-36 overflow-y-auto'>
+                {(job.events ?? []).map((event, index) => (
+                  <p
+                    className='text-muted-foreground'
+                    key={`${event.time}-${index}`}
+                  >
+                    {formatEventTime(event.time)} {event.message}
+                  </p>
+                ))}
+              </div>
               <p className='text-muted-foreground'>任务编号：{job.id}</p>
             </div>
           )}
