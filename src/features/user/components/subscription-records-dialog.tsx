@@ -151,6 +151,16 @@ function RecordsPanelContent({
   const [eventOrderDir, setEventOrderDir] = useState<UsageOrderDir>('desc')
   const [clearTarget, setClearTarget] = useState<ClearTarget | null>(null)
 
+  const [confirmText, setConfirmText] = useState('')
+  const clearAll = clearTarget?.kind === 'filtered' && !clearTarget.keyword
+  const clearKeyword =
+    clearTarget?.kind === 'filtered' ? clearTarget.keyword : ''
+  const canClear =
+    clearTarget?.kind === 'user'
+      ? Number.isSafeInteger(clearTarget.record.user_id) &&
+        clearTarget.record.user_id > 0
+      : !!clearTarget && (!clearAll || confirmText === '确认清理')
+
   const queryParams = {
     keyword: keyword || undefined,
     order_by: orderBy,
@@ -550,7 +560,10 @@ function RecordsPanelContent({
                     summaryQuery.isError ||
                     keywordInput.trim() !== keyword
                   }
-                  onClick={() => setClearTarget({ kind: 'filtered', keyword })}
+                  onClick={() => {
+                    setConfirmText('')
+                    setClearTarget({ kind: 'filtered', keyword })
+                  }}
                 >
                   <Trash2 className='size-4' />
                   {keyword ? '清理筛选结果' : '清空全部'}
@@ -717,27 +730,43 @@ function RecordsPanelContent({
         )}
       <ConfirmDialog
         open={!!clearTarget}
-        onOpenChange={(nextOpen) => !nextOpen && setClearTarget(null)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen && !clearMutation.isPending) setClearTarget(null)
+        }}
         title={
           clearTarget?.kind === 'user'
             ? '清理此用户的订阅记录？'
-            : keyword
+            : clearKeyword
               ? '清理当前筛选结果？'
               : '清空全部订阅记录？'
         }
         desc={
           clearTarget?.kind === 'user'
-            ? `将永久删除 ${clearTarget.record.user_email || `用户 #${clearTarget.record.user_id}`} 的订阅统计和逐次时间明细。`
-            : keyword
-              ? `将永久删除与“${keyword}”匹配用户的订阅统计和逐次时间明细。`
+            ? `将永久删除 ${clearTarget.record.user_email || '用户'}（UID #${clearTarget.record.user_id}）的订阅统计和逐次时间明细。`
+            : clearKeyword
+              ? `将永久删除邮箱包含“${clearKeyword}”${/^\d+$/.test(clearKeyword) ? `或用户 ID 等于 ${clearKeyword}` : ''} 的所有账号的订阅统计和逐次时间明细。`
               : '将永久删除所有用户的订阅统计和逐次时间明细，此操作不可撤销。'
         }
         destructive
+        disabled={!canClear}
         confirmText='确认清理'
         cancelBtnText='取消'
         isLoading={clearMutation.isPending}
-        handleConfirm={() => clearTarget && clearMutation.mutate(clearTarget)}
-      />
+        handleConfirm={() => {
+          if (clearTarget && canClear) clearMutation.mutate(clearTarget)
+        }}
+      >
+        {clearAll && (
+          <label className='grid gap-2 text-sm'>
+            请输入“确认清理”以删除全站订阅记录
+            <Input
+              value={confirmText}
+              disabled={clearMutation.isPending}
+              onChange={(e) => setConfirmText(e.target.value)}
+            />
+          </label>
+        )}
+      </ConfirmDialog>
     </div>
   )
 }

@@ -280,6 +280,8 @@ export type UsageRecord = {
 
 export type UsageRecordsResult = {
   data: UsageRecord[]
+  /** 旧后端不会回显，不能将返回的模糊结果当成精确命中。 */
+  ip_exact?: boolean
   total: number
   page: number
   page_size: number
@@ -293,6 +295,7 @@ export type UsageRecordsParams = {
   keyword?: string
   type?: UsageRecordType | ''
   ip?: string
+  ip_exact?: 0 | 1
   start_time?: number
   end_time?: number
   order_by?: UsageOrderBy
@@ -316,6 +319,7 @@ export type ClearUsageParams = {
   keyword?: string
   type?: UsageRecordType | ''
   ip?: string
+  ip_exact?: 0 | 1
   start_time?: number
   end_time?: number
 }

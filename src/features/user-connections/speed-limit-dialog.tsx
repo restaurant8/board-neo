@@ -1,8 +1,6 @@
-import { useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { type ReactNode, useState } from 'react'
 import { AlertTriangle, Gauge } from 'lucide-react'
 import { toast } from 'sonner'
-import { handleServerError } from '@/lib/handle-server-error'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -16,12 +14,8 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { updateUser } from '@/features/user/api'
 import { type OnlineConnectionRow } from './api'
-import {
-  resolveInitialSpeedInput,
-  resolveSpeedDialogSessionKey,
-} from './state'
+import { resolveInitialSpeedInput, resolveSpeedDialogSessionKey } from './state'
 
 const PRESET_LIMITS = [1, 5, 10, 20, 50, 100]
 
@@ -34,14 +28,17 @@ export function SpeedLimitDialog({
   row,
   open,
   onOpenChange,
-  onSaved,
+  onSave,
+  saving,
+  snapshotNotice,
 }: {
   row: OnlineConnectionRow | null
   open: boolean
   onOpenChange: (open: boolean) => void
-  onSaved?: (userId: number, speedLimit: number | null) => void
+  onSave: (speedLimit: number | null) => void
+  saving: boolean
+  snapshotNotice?: ReactNode
 }) {
-  const queryClient = useQueryClient()
   const sessionKey = resolveSpeedDialogSessionKey(open, row)
   const [syncedSessionKey, setSyncedSessionKey] = useState<string | null>(
     sessionKey
@@ -56,61 +53,42 @@ export function SpeedLimitDialog({
     }
   }
 
-  const mutation = useMutation({
-    mutationFn: (speedLimit: number | null) => {
-      if (!row) return Promise.resolve(false)
-      return updateUser({ id: row.user_id, speed_limit: speedLimit })
-    },
-    onSuccess: (_, speedLimit) => {
-      toast.success(
-        speedLimit != null && speedLimit > 0
-          ? `已将 ${row?.user_email} 限速调整为 ${speedLimit} Mbps`
-          : `已取消 ${row?.user_email} 的带宽限速`
-      )
-      if (row) {
-        onSaved?.(row.user_id, speedLimit)
-      }
-      queryClient.invalidateQueries({ queryKey: ['user-online-connections'] })
-      onOpenChange(false)
-    },
-    onError: handleServerError,
-  })
-
   if (!row) return null
 
   const trimmed = value.trim()
   const parsed = trimmed === '' ? null : Number(trimmed)
   const isValid =
-    parsed === null ||
-    (Number.isInteger(parsed) && parsed > 0 && parsed <= 100000)
+    parsed === null || (/^\d+$/.test(trimmed) && parsed > 0 && parsed <= 100000)
 
   const currentLimit =
     row.speed_limit != null && row.speed_limit > 0 ? row.speed_limit : null
   const isRelaxing =
-    currentLimit != null && (parsed === null || (isValid && parsed > currentLimit))
+    currentLimit != null &&
+    (parsed === null || (isValid && parsed > currentLimit))
 
   const handleSubmit = () => {
     if (!isValid) {
       toast.error('请输入正整数限速值（Mbps），或留空表示不限速')
       return
     }
-    mutation.mutate(parsed)
+    onSave(parsed)
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(v) => !saving && onOpenChange(v)}>
       <DialogContent className='sm:max-w-md'>
         <DialogHeader>
           <DialogTitle className='flex items-center gap-2'>
             <Gauge className='size-4 text-primary' />
             调整账号限速
           </DialogTitle>
-          <DialogDescription>
+          <DialogDescription className='wrap-anywhere'>
             为 {row.user_email}（#{row.user_id}）设置实时限速，节点同步后生效。
+            {snapshotNotice}
           </DialogDescription>
         </DialogHeader>
 
-        <div className='space-y-4 py-1'>
+        <fieldset disabled={saving} className='min-w-0 space-y-4 py-1'>
           <div className='flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 px-3 py-2 text-xs'>
             <span className='text-muted-foreground'>当前限速：</span>
             <Badge variant='secondary' className='font-mono'>
@@ -123,17 +101,27 @@ export function SpeedLimitDialog({
           </div>
 
           <div className='space-y-1.5'>
-            <Label htmlFor='speed-limit-input'>目标限速（Mbps，留空 = 不限速）</Label>
+            <Label htmlFor='speed-limit-input'>
+              目标限速（Mbps，留空 = 不限速）
+            </Label>
             <Input
               id='speed-limit-input'
-              type='number'
-              min={1}
-              step={1}
+              type='text'
+              inputMode='numeric'
               className='font-mono'
               placeholder='输入正整数 Mbps，留空为不限速'
+              aria-invalid={!isValid}
               value={value}
               onChange={(e) => setValue(e.target.value)}
             />
+            {!isValid && (
+              <p
+                role='alert'
+                className='text-xs text-rose-700 dark:text-rose-400'
+              >
+                请输入 1 到 100000 的整数，或留空取消限速。
+              </p>
+            )}
           </div>
 
           <div className='space-y-1.5'>
@@ -188,24 +176,22 @@ export function SpeedLimitDialog({
               <AlertTriangle className='size-4' />
               <AlertDescription className='text-xs'>
                 注意：目标限速（{formatLimit(parsed)}）高于当前限速（
-                {formatLimit(currentLimit)}），保存后将放宽该账号的带宽限制，请确认是否为预期操作。
+                {formatLimit(currentLimit)}
+                ），保存后将放宽该账号的带宽限制，请确认是否为预期操作。
               </AlertDescription>
             </Alert>
           )}
-        </div>
+        </fieldset>
 
         <DialogFooter>
           <Button
             variant='outline'
             onClick={() => onOpenChange(false)}
-            disabled={mutation.isPending}
+            disabled={saving}
           >
             取消
           </Button>
-          <Button
-            onClick={handleSubmit}
-            disabled={!isValid || mutation.isPending}
-          >
+          <Button onClick={handleSubmit} disabled={!isValid || saving}>
             {isRelaxing ? '确认放宽并保存' : '确认保存限速'}
           </Button>
         </DialogFooter>

@@ -13,7 +13,7 @@
     "test:site-scoping": "node --experimental-strip-types --test tests/site-scoping.test.mjs",
     "test:node-rate": "node --experimental-strip-types --test tests/node-rate.test.mjs",
     "test:security": "node --experimental-strip-types --test tests/security-xss-cookie.test.mjs tests/auth-mutation-cache.test.mjs",
-    "test:connections": "node --experimental-strip-types --test tests/user-connections-state.test.mjs tests/traffic-evidence-query.test.mjs tests/connection-risk-setting.test.mjs",
+    "test:connections": "node --experimental-strip-types --test tests/user-connections-state.test.mjs tests/traffic-evidence-query.test.mjs tests/connection-risk-setting.test.mjs tests/usage-records.test.mjs tests/connection-export.test.mjs",
     "test:update": "node --experimental-strip-types --test tests/backend-update-state.test.mjs",
     "format:check": "prettier --check .",
     "format": "prettier --write .",

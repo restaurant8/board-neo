@@ -988,7 +988,7 @@ export function UserPage() {
                                   onClick={() =>
                                     navigate({
                                       to: '/user/connections',
-                                      search: { keyword: u.email },
+                                      search: { keyword: u.email, user_id: u.id },
                                     })
                                   }
                                 >

@@ -1,3 +1,53 @@
+import type { QueryClient } from '@tanstack/react-query'
+import type {
+  OnlineConnectionRow,
+  OnlineConnectionsResult,
+  OnlineUserIpItem,
+  RiskLevel,
+  WhitelistEntry,
+} from './api'
+
+/** 仅更新服务端已确认的入口配置，保留上一份风控快照、统计数字及采集时间。 */
+export async function syncIpWhitelist(
+  client: QueryClient,
+  entries: WhitelistEntry[]
+) {
+  const scope = { queryKey: ['user-online-connections'] }
+  await client.cancelQueries(scope)
+  // 其他筛选范围的旧分数也已失效，返回时避免短暂展示过期告警。
+  client.removeQueries({ ...scope, type: 'inactive' })
+  for (const query of client.getQueryCache().findAll(scope)) {
+    client.setQueryData<OnlineConnectionsResult>(
+      query.queryKey,
+      (prev) =>
+        prev && {
+          ...prev,
+          summary: { ...prev.summary, ip_whitelist: entries },
+        },
+      { updatedAt: query.state.dataUpdatedAt }
+    )
+  }
+  await client.invalidateQueries(scope, { throwOnError: true })
+}
+
+export function isSharedIp(
+  item: Pick<OnlineUserIpItem, 'shared_users' | 'whitelisted'>
+) {
+  return !item.whitelisted && item.shared_users > 1
+}
+
+export function riskDevices(
+  row: Pick<OnlineConnectionRow, 'risk_devices' | 'online_devices'>
+) {
+  return row.risk_devices ?? row.online_devices
+}
+
+export function riskLabel(level: RiskLevel) {
+  return { critical: '高危', warning: '预警', low: '关注', normal: '正常' }[
+    level
+  ]
+}
+
 /**
  * 计算限速弹窗的会话标识：仅在弹窗打开且目标用户 ID 变化时切换会话，
  * 同一用户的轮询刷新保持相同会话标识，不覆盖正在编辑的输入值。
@@ -18,66 +68,6 @@ export function resolveInitialSpeedInput(
   return row?.speed_limit != null && row.speed_limit > 0
     ? String(row.speed_limit)
     : '10'
-}
-
-export interface UrlSearchSnapshot {
-  keyword: string | undefined
-  serverId: number | undefined
-}
-
-/**
- * 协调 URL 查询参数向本地筛选状态的单向同步：
- * 仅当某个字段在 URL 中实际发生变化且为非 undefined 时才覆盖本地状态，
- * 避免某一字段清空（如 IP 反查清除 URL keyword）误触发另一字段回写，
- * 也避免异步 navigate 完成前误把旧 URL 关键词写回。
- */
-export function reconcileUrlSearchSync(
-  syncedSearch: UrlSearchSnapshot,
-  urlSearch: UrlSearchSnapshot
-): {
-  changed: boolean
-  nextSyncedSearch: UrlSearchSnapshot
-  applyKeyword?: string
-  applyServerId?: string
-} {
-  const keywordChanged = syncedSearch.keyword !== urlSearch.keyword
-  const serverIdChanged = syncedSearch.serverId !== urlSearch.serverId
-  if (!keywordChanged && !serverIdChanged) {
-    return { changed: false, nextSyncedSearch: syncedSearch }
-  }
-
-  return {
-    changed: true,
-    nextSyncedSearch: {
-      keyword: urlSearch.keyword,
-      serverId: urlSearch.serverId,
-    },
-    applyKeyword:
-      keywordChanged && urlSearch.keyword !== undefined
-        ? urlSearch.keyword
-        : undefined,
-    applyServerId:
-      serverIdChanged && urlSearch.serverId !== undefined
-        ? String(urlSearch.serverId)
-        : undefined,
-  }
-}
-
-/**
- * 生成精确客户端 IP 反查后的筛选状态：清空用户关键词与页码，确保展示共用该 IP 的全部在线账号。
- */
-export function buildExactIpFilterState(ip: string): {
-  page: number
-  keywordInput: string
-  appliedKeyword: string
-  exactIp: string
-} {
-  return {
-    page: 1,
-    keywordInput: '',
-    appliedKeyword: '',
-    exactIp: ip,
-  }
 }
 
 /**
