@@ -112,13 +112,13 @@ const FOREIGN_LOCATIONS_COOKIE = 'usage_records_include_foreign_locations'
 const USER_TABLE_COLUMNS = [
   { id: 'id', label: 'ID' },
   { id: 'email', label: '邮箱' },
+  { id: 'balance', label: '余额' },
   { id: 'plan', label: '订阅' },
   { id: 'group', label: '权限组' },
   { id: 'site', label: '站点' },
   { id: 'expired_at', label: '到期时间' },
   { id: 'total_used', label: '已用流量' },
   { id: 'transfer_enable', label: '总流量' },
-  { id: 'balance', label: '余额' },
   { id: 'commission_balance', label: '佣金' },
   { id: 'online_count', label: '在线设备' },
   { id: 'subscribe_remote', label: '订阅异地' },
@@ -210,6 +210,7 @@ export function UserPage() {
     return (
       <TableHead
         key={field}
+        aria-sort={sorted ? (sorted === 'asc' ? 'ascending' : 'descending') : undefined}
         className={cn('h-11 bg-card px-4 text-muted-foreground', className)}
       >
         <div className='flex items-center gap-1'>

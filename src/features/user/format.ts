@@ -1,3 +1,12 @@
+/** 列表显示元，筛选接口使用整数分。按十进制拆分，避免浮点乘法误差。 */
+export function balanceFilterCents(input: string): string | null {
+  const match = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(input.trim())
+  if (!match) return null
+  const [, sign, units, fraction = ''] = match
+  const cents = Number(sign + units + fraction.padEnd(2, '0'))
+  return Number.isSafeInteger(cents) ? String(cents) : null
+}
+
 /** 字节转可读流量（对齐后端 Helper::trafficConvert 的语义，按 1024 进制）。 */
 export function formatBytes(bytes: number | null | undefined): string {
   const n = Number(bytes ?? 0)

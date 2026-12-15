@@ -19,13 +19,14 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
-import { giBToBytes } from '../format'
+import { balanceFilterCents, giBToBytes } from '../format'
 import { type PlanBrief, type UserFilter } from '../api'
 
 /** 字段值类型，决定可用操作符与值输入控件。 */
 type FieldType =
   | 'text'
   | 'number'
+  | 'money'
   | 'bytes'
   | 'date'
   | 'banned'
@@ -47,6 +48,7 @@ type FieldDef = {
 const FIELD_DEFS: FieldDef[] = [
   { column: 'email', label: '邮箱', type: 'text' },
   { column: 'id', label: '用户ID', type: 'number' },
+  { column: 'balance', label: '余额', type: 'money' },
   { column: 'plan_id', label: '订阅', type: 'plan' },
   { column: 'transfer_enable', label: '流量', type: 'bytes' },
   { column: 'total_used', label: '已用流量', type: 'bytes' },
@@ -62,26 +64,23 @@ const FIELD_DEFS: FieldDef[] = [
 
 type OperatorDef = { op: string; label: string }
 
+const numericOperators: OperatorDef[] = [
+  { op: 'eq', label: '等于' },
+  { op: 'gt', label: '大于' },
+  { op: 'gte', label: '大于等于' },
+  { op: 'lt', label: '小于' },
+  { op: 'lte', label: '小于等于' },
+]
+
 /** 各类型可用操作符（op 对齐 QueryOperators::getQueryOperator）。 */
 const OPERATORS: Record<FieldType, OperatorDef[]> = {
   text: [
     { op: 'like', label: '包含' },
     { op: 'eq', label: '等于' },
   ],
-  number: [
-    { op: 'eq', label: '等于' },
-    { op: 'gt', label: '大于' },
-    { op: 'gte', label: '大于等于' },
-    { op: 'lt', label: '小于' },
-    { op: 'lte', label: '小于等于' },
-  ],
-  bytes: [
-    { op: 'eq', label: '等于' },
-    { op: 'gt', label: '大于' },
-    { op: 'gte', label: '大于等于' },
-    { op: 'lt', label: '小于' },
-    { op: 'lte', label: '小于等于' },
-  ],
+  number: numericOperators,
+  money: numericOperators,
+  bytes: numericOperators,
   date: [
     { op: 'lt', label: '早于' },
     { op: 'gt', label: '晚于' },
@@ -129,6 +128,7 @@ type Props = {
 
 /**
  * 把单条编辑态条件转成后端 filter 项：{ id: <列>, value: "<op>:<值>" }。
+ * - money：输入按元换算为整数分
  * - bytes：输入按 GB 换算为字节
  * - date：输入 datetime-local 换算为 unix 秒
  * - banned：正常=0 / 封禁=1
@@ -139,7 +139,11 @@ function toFilterItem(cond: FilterCondition): UserFilter | null {
   if (!field || !cond.op) return null
 
   let raw = cond.value
-  if (field.type === 'bytes') {
+  if (field.type === 'money') {
+    const cents = balanceFilterCents(raw)
+    if (cents === null) return null
+    raw = cents
+  } else if (field.type === 'bytes') {
     if (raw.trim() === '') return null
     const gb = Number(raw)
     if (Number.isNaN(gb)) return null
@@ -202,7 +206,12 @@ export function UserAdvancedFilter({
     patch(key, { column, op: firstOp, value: '' })
   }
 
+  // 不能静默丢弃无效的余额条件，否则筛选后批量操作的范围会扩大。
+  const invalidMoney = conditions.some(
+    (c) => fieldByColumn(c.column)?.type === 'money' && !toFilterItem(c)
+  )
   const handleApply = () => {
+    if (invalidMoney) return
     const filter: UserFilter[] = []
     const valid: FilterCondition[] = []
     for (const cond of conditions) {
@@ -308,10 +317,36 @@ export function UserAdvancedFilter({
                           </div>
 
                           <div className='flex flex-1 flex-col gap-1'>
-                            <Label className='text-xs'>
-                              {field.type === 'bytes' ? '值（GB）' : '值'}
+                            <Label
+                              className='text-xs'
+                              htmlFor={field.type === 'money' ? cond.key : undefined}
+                            >
+                              {field.type === 'money'
+                                ? '余额（元）'
+                                : field.type === 'bytes'
+                                  ? '值（GB）'
+                                  : '值'}
                             </Label>
-                            {field.type === 'remote' ? (
+                            {field.type === 'money' ? (
+                              <>
+                                <Input
+                                  id={cond.key}
+                                  className='h-9 tabular-nums'
+                                  inputMode='decimal'
+                                  placeholder='例如 14.01'
+                                  value={cond.value}
+                                  aria-invalid={!!cond.value && !toFilterItem(cond)}
+                                  onChange={(e) =>
+                                    patch(cond.key, { value: e.target.value })
+                                  }
+                                />
+                                {cond.value && !toFilterItem(cond) && (
+                                  <p role='alert' className='text-xs text-destructive'>
+                                    请输入有效金额，最多两位小数
+                                  </p>
+                                )}
+                              </>
+                            ) : field.type === 'remote' ? (
                               <Select
                                 value={cond.value}
                                 onValueChange={(v) =>
@@ -403,7 +438,7 @@ export function UserAdvancedFilter({
           <Button variant='outline' className='flex-1' onClick={handleReset}>
             重置
           </Button>
-          <Button className='flex-1' onClick={handleApply}>
+          <Button className='flex-1' disabled={invalidMoney} onClick={handleApply}>
             应用筛选
           </Button>
         </SheetFooter>
