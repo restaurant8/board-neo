@@ -4,7 +4,7 @@ import axios, {
   type AxiosRequestConfig,
 } from 'axios'
 import { toast } from 'sonner'
-import { useAuthStore } from '@/stores/auth-store'
+import { resetSessionIfCurrent, useAuthStore } from '@/stores/auth-store'
 import { type ApiEnvelope, type Paginated } from './api-types'
 import { adminBase, apiV2Base } from './config'
 
@@ -14,22 +14,39 @@ import { adminBase, apiV2Base } from './config'
  * responses (`{ total, current_page, ... }`, no `status` field) are returned
  * as-is. Failures throw an AxiosError whose message is the backend `message`.
  */
-function createClient(baseURL: string): AxiosInstance {
+function createClient(baseURL: string, admin: boolean): AxiosInstance {
   const instance = axios.create({ baseURL, timeout: 30000 })
 
-  instance.interceptors.request.use((cfg) => {
-    const token = useAuthStore.getState().auth.accessToken
-    if (token) {
-      cfg.headers = cfg.headers ?? {}
-      // token already stored as the full "Bearer xxx" auth_data string
-      cfg.headers.Authorization = token
-    }
-    cfg.headers['Accept'] = 'application/json'
-    return cfg
-  })
+  instance.interceptors.request.use(
+    (cfg) => {
+      const token = useAuthStore.getState().auth.accessToken
+      if (admin) {
+        if (!token) throw new axios.CanceledError('Session ended')
+        cfg.headers = cfg.headers ?? {}
+        // token already stored as the full "Bearer xxx" auth_data string
+        cfg.headers.Authorization = token
+      }
+      cfg.headers['Accept'] = 'application/json'
+      return cfg
+    },
+    (error) => {
+      throw error
+    },
+    { synchronous: true }
+  )
+
+  function stale(config?: AxiosRequestConfig) {
+    return (
+      admin &&
+      config != null &&
+      config.headers?.Authorization !== useAuthStore.getState().auth.accessToken
+    )
+  }
 
   instance.interceptors.response.use(
     (response) => {
+      if (stale(response.config))
+        throw new axios.CanceledError('Session changed')
       const body = response.data
       // Paginator: no envelope, has pagination keys → pass through unchanged.
       if (
@@ -62,8 +79,14 @@ function createClient(baseURL: string): AxiosInstance {
     (error: AxiosError<ApiEnvelope<unknown>>) => {
       const status = error.response?.status
       const msg = error.response?.data?.message
-      if (status === 401) {
-        useAuthStore.getState().auth.reset()
+      if (stale(error.config)) throw new axios.CanceledError('Session changed')
+      if (
+        admin &&
+        status === 401 &&
+        error.config?.url !== '/auth/logout' &&
+        resetSessionIfCurrent(error.config?.headers.Authorization)
+      ) {
+        toast.error('登录已失效，请重新登录')
       }
       if (msg) error.message = msg
       return Promise.reject(error)
@@ -74,9 +97,9 @@ function createClient(baseURL: string): AxiosInstance {
 }
 
 /** Authenticated admin client (prefixed by secure_path). */
-export const adminApi = createClient(adminBase)
+export const adminApi = createClient(adminBase, true)
 /** Public client for passport/guest endpoints. */
-export const publicApi = createClient(apiV2Base)
+export const publicApi = createClient(apiV2Base, false)
 
 /** GET helper returning unwrapped `data`. */
 export async function get<T>(

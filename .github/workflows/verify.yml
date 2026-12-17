@@ -1,0 +1,40 @@
+name: Verify admin
+on:
+  workflow_call:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Check toolchain and lockfile
+        run: |
+          test "npm@$(npm --version)" = "$(node -p 'require("./package.json").packageManager')"
+          test ! -e pnpm-lock.yaml && test ! -e yarn.lock
+          npm ci
+      - run: npm run lint
+      - run: npm test
+      - name: Mount the coupon dialog in Chrome
+        run: |
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          node tests/build-coupon-dialog.mjs > "$work/dialog.html"
+          google-chrome --headless --no-first-run --disable-background-networking \
+            --disable-sync --user-data-dir="$work/profile" --virtual-time-budget=6000 \
+            --dump-dom "file://$work/dialog.html" > "$work/result.html"
+          grep -q '^<html data-result="passed"' "$work/result.html"
+      - name: Test standalone updater offline
+        run: |
+          if ! php -r 'exit(class_exists("ZipArchive") ? 0 : 1);'; then
+            sudo apt-get update
+            sudo apt-get install -y "php$(php -r 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;')-zip"
+          fi
+          php tests/standalone-update.php

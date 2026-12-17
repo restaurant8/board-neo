@@ -2,11 +2,10 @@ import { useEffect, useMemo, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import {
   type ColumnDef,
-  type PaginationState,
   type SortingState,
   getCoreRowModel,
-  useReactTable,
 } from '@tanstack/react-table'
+import { useFilteredPagination, useLiveTable } from '@/hooks/use-live-table'
 import { ArrowLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { UserEmailLink } from '@/components/user-email-link'
@@ -108,21 +107,18 @@ function AuditView<T>({
   ) => Promise<{ list: T[]; total: number; summary: Summary }>
   columns: () => ColumnDef<T>[]
 }) {
-  const [pagination, setPagination] = useState<PaginationState>({
-    pageIndex: 0,
-    pageSize: 20,
-  })
+  // TanStack Table v8 原地更新表实例，保留每次渲染时的实时读取。
+  'use no memo'
   const [sorting, setSorting] = useState<SortingState>([
     { id: 'total', desc: true },
   ])
   const order = toOrder(sorting)
 
-  useEffect(() => {
-    setPagination((p) => ({ ...p, pageIndex: 0 }))
-  }, [
+  const [pagination, setPagination] = useFilteredPagination([
     range.start,
     range.end,
     mode,
+    userId,
     userKeyword,
     serverKeyword,
     order.order_by,
@@ -170,7 +166,7 @@ function AuditView<T>({
   const columns = useMemo(() => getColumns(), [getColumns])
 
   const total = data?.total ?? 0
-  const table = useReactTable({
+  const table = useLiveTable({
     data: data?.list ?? [],
     columns,
     state: { pagination, sorting },

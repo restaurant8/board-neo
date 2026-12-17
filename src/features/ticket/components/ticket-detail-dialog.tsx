@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Clock, Mail, Send, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
-import { cn } from '@/lib/utils'
 import { handleServerError } from '@/lib/handle-server-error'
+import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -21,7 +21,6 @@ import {
   type TicketDetail,
   closeTicket,
   fetchTicketDetail,
-  fetchTicketShow,
   replyTicket,
 } from '../api'
 
@@ -58,17 +57,10 @@ export function TicketDetailDialog({ open, onOpenChange, ticketId }: Props) {
   // 回复草稿。组件在 index 里以 key={ticketId} 挂载，切换工单自动重置，无需 effect。
   const [reply, setReply] = useState('')
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['ticket', ticketId],
-    // 优先用 show 拉完整会话（含每条消息的 user）；该后端未注册 show 路由时
-    // 回退到 fetch?id（同样返回完整 messages，仅缺每条消息的 user）。
-    queryFn: async (): Promise<TicketDetail> => {
-      try {
-        return await fetchTicketShow(ticketId as number)
-      } catch {
-        return await fetchTicketDetail(ticketId as number)
-      }
-    },
+    queryFn: () => fetchTicketDetail(ticketId as number),
+    retry: false,
     enabled: open && ticketId != null,
   })
 
@@ -93,6 +85,8 @@ export function TicketDetailDialog({ open, onOpenChange, ticketId }: Props) {
     onError: handleServerError,
   })
 
+  const disabled =
+    !data || !!error || replyMutation.isPending || closeMutation.isPending
   const isClosed = data?.status === TICKET_STATUS_CLOSED
 
   return (
@@ -110,7 +104,7 @@ export function TicketDetailDialog({ open, onOpenChange, ticketId }: Props) {
                 variant='outline'
                 size='sm'
                 className='ms-auto'
-                disabled={closeMutation.isPending}
+                disabled={disabled}
                 onClick={() => closeMutation.mutate()}
               >
                 <XCircle className='size-4' /> 关闭工单
@@ -141,7 +135,18 @@ export function TicketDetailDialog({ open, onOpenChange, ticketId }: Props) {
             height:100% 会退化成 auto，长消息把视口撑出对话框、盖住下面的输入框并拦截点击。 */}
         <div className='min-h-0 flex-1 overflow-y-auto overscroll-contain px-4'>
           {isLoading ? (
-            <p className='text-muted-foreground py-8 text-center'>加载中...</p>
+            <p className='py-8 text-center text-muted-foreground'>加载中...</p>
+          ) : error ? (
+            <div role='alert' className='space-y-2 py-6 text-center'>
+              <p>工单加载失败，{error.message}</p>
+              <Button
+                variant='outline'
+                disabled={isFetching}
+                onClick={() => void refetch()}
+              >
+                重试
+              </Button>
+            </div>
           ) : (
             <div className='flex flex-col gap-3 py-4'>
               {(data?.messages ?? []).map((m) => (
@@ -150,8 +155,8 @@ export function TicketDetailDialog({ open, onOpenChange, ticketId }: Props) {
                   className={cn(
                     'max-w-[80%] rounded-lg px-3 py-2 text-sm',
                     m.is_from_admin
-                      ? 'bg-primary text-primary-foreground self-end'
-                      : 'bg-muted self-start'
+                      ? 'self-end bg-primary text-primary-foreground'
+                      : 'self-start bg-muted'
                   )}
                 >
                   <div className='mb-1 text-xs opacity-70'>
@@ -166,13 +171,15 @@ export function TicketDetailDialog({ open, onOpenChange, ticketId }: Props) {
                     )}
                     <span className='ms-2'>{time(m.created_at)}</span>
                   </div>
-                  <div className='whitespace-pre-wrap [overflow-wrap:anywhere]'>
+                  <div className='[overflow-wrap:anywhere] whitespace-pre-wrap'>
                     {m.message}
                   </div>
                 </div>
               ))}
               {data && data.messages.length === 0 && (
-                <p className='text-muted-foreground py-8 text-center'>暂无消息</p>
+                <p className='py-8 text-center text-muted-foreground'>
+                  暂无消息
+                </p>
               )}
             </div>
           )}
@@ -180,12 +187,13 @@ export function TicketDetailDialog({ open, onOpenChange, ticketId }: Props) {
 
         <div className='space-y-2 border-t p-4'>
           {isClosed ? (
-            <p className='text-muted-foreground text-center text-sm'>
+            <p className='text-center text-sm text-muted-foreground'>
               工单已关闭，无法继续回复。
             </p>
           ) : (
             <>
               <Textarea
+                disabled={disabled}
                 rows={3}
                 className='max-h-40 overflow-y-auto'
                 placeholder='输入回复内容...'
@@ -194,7 +202,7 @@ export function TicketDetailDialog({ open, onOpenChange, ticketId }: Props) {
               />
               <div className='flex justify-end'>
                 <Button
-                  disabled={!reply.trim() || replyMutation.isPending}
+                  disabled={!reply.trim() || disabled}
                   onClick={() => replyMutation.mutate(reply.trim())}
                 >
                   <Send className='size-4' /> 发送回复

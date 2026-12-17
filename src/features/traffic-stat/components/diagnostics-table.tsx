@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import {
-  type PaginationState,
   type SortingState,
   getCoreRowModel,
-  useReactTable,
 } from '@tanstack/react-table'
+import { useFilteredPagination, useLiveTable } from '@/hooks/use-live-table'
 import { type DiagResult, fetchTrafficDiagnostics } from '../api'
 import { getDiagnosticsColumns } from './diagnostics-columns'
 import { PagedTable } from './paged-table'
@@ -19,19 +18,17 @@ type Props = {
 }
 
 export function DiagnosticsTable({ range, mode, keyword, onSummary }: Props) {
-  const [pagination, setPagination] = useState<PaginationState>({
-    pageIndex: 0,
-    pageSize: 20,
-  })
+  // TanStack Table v8 原地更新表实例，保留每次渲染时的实时读取。
+  'use no memo'
   const [sorting, setSorting] = useState<SortingState>([
     { id: 'total', desc: true },
   ])
   const order = toOrder(sorting)
 
   // 过滤/排序条件变化时回到第一页
-  useEffect(() => {
-    setPagination((p) => ({ ...p, pageIndex: 0 }))
-  }, [range.start, range.end, mode, keyword, order.order_by, order.order_dir])
+  const [pagination, setPagination] = useFilteredPagination([
+    range.start, range.end, mode, keyword, order.order_by, order.order_dir,
+  ])
 
   const { data, isLoading, isFetching, isError } = useQuery({
     queryKey: [
@@ -73,7 +70,7 @@ export function DiagnosticsTable({ range, mode, keyword, onSummary }: Props) {
   const total = data?.total ?? 0
   const pageCount = Math.max(1, Math.ceil(total / pagination.pageSize))
 
-  const table = useReactTable({
+  const table = useLiveTable({
     data: rows,
     columns,
     state: { pagination, sorting },

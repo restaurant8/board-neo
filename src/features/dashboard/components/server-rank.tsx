@@ -10,7 +10,8 @@ import {
 } from '@/components/ui/tooltip'
 import { type TrafficRankItem, fetchTrafficRank } from '../api'
 import { formatBytes } from '../format'
-import { TimeRangeSelect, useTimeRange } from './time-range'
+import { TimeRangeSelect } from './time-range'
+import { useTimeRange } from './use-time-range'
 
 export function ServerRank() {
   const timeRange = useTimeRange('today')

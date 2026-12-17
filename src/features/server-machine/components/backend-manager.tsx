@@ -153,7 +153,7 @@ export function BackendManager() {
     staleTime: 5 * 60 * 1000,
   })
 
-  const backends = data?.backends ?? []
+  const backends = useMemo(() => data?.backends ?? [], [data])
   const effectiveBase = baseTouched ? downloadBase : data?.download_base ?? ''
   const latestVersion = latest?.latest?.version ?? ''
 

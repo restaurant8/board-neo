@@ -32,7 +32,7 @@ export function giBToBytes(gib: number | null | undefined): number {
 
 /** 秒级时间戳转本地日期时间。 */
 export function formatTimestamp(ts: number | null | undefined): string {
-  if (!ts) return '—'
+  if (ts == null) return '—'
   const d = new Date(Number(ts) * 1000)
   if (Number.isNaN(d.getTime())) return '—'
   return d.toLocaleString()
@@ -56,7 +56,7 @@ export function formatExpireStatus(ts: number | null | undefined): {
   permanent: boolean
   expiringSoon: boolean
 } {
-  if (!ts)
+  if (ts == null)
     return {
       text: '长期有效',
       expired: false,

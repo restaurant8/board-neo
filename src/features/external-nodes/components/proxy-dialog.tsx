@@ -20,6 +20,7 @@ import {
   saveExternalPullProxy,
   testExternalPullProxy,
 } from '../api'
+import { sameProxyTarget } from '../source-credentials'
 
 type ProxyForm = {
   enabled: boolean
@@ -51,6 +52,8 @@ export function ExternalPullProxyDialog({
     password: '',
   })
 
+  const keepProxy =
+    current.password_configured && sameProxyTarget(current, form)
   const payload = () => ({
     enabled: form.enabled,
     host: form.host.trim(),
@@ -70,10 +73,10 @@ export function ExternalPullProxyDialog({
       return false
     }
     if (!!form.username.trim() !== !!form.password) {
-      const keepingExistingPassword =
-        current.password_configured && form.username.trim() === current.username
-      if (!keepingExistingPassword) {
-        toast.error('SOCKS5 代理用户名和密码必须同时填写')
+      if (!keepProxy) {
+        toast.error(
+          '代理地址、端口或用户名改变后需重新输入密码。无需认证时请同时清空用户名和密码。'
+        )
         return false
       }
     }
@@ -93,16 +96,14 @@ export function ExternalPullProxyDialog({
   const testMutation = useMutation({
     mutationFn: async () => {
       await saveExternalPullProxy(payload())
-      if (!testSource?.subscription_url) {
+      if (!testSource?.secret_configured) {
         return null
       }
       return testExternalPullProxy({
         source_id: testSource.id,
         subscription_mode: testSource.subscription_mode,
-        subscription_url: testSource.subscription_url,
         xboard_base_url: testSource.xboard_base_url ?? undefined,
         xboard_email: testSource.xboard_email ?? undefined,
-        xboard_password: '',
         user_agent: testSource.user_agent,
         proxy_mode: 'inherit',
       })
@@ -202,9 +203,9 @@ export function ExternalPullProxyDialog({
             <Field
               label='密码（可选）'
               hint={
-                current.password_configured
-                  ? '已保存；留空保持原密码。清空用户名可移除认证。'
-                  : undefined
+                keepProxy
+                  ? '已保存，留空保持原密码。清空用户名可移除认证。'
+                  : '更改代理地址、端口或用户名后，请重新输入密码。'
               }
             >
               <Input

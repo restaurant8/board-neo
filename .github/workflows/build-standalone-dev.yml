@@ -16,7 +16,10 @@ on:
   workflow_dispatch: {}
 
 jobs:
+  verify:
+    uses: ./.github/workflows/verify.yml
   build-standalone-dev:
+    needs: verify
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -27,7 +30,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
 
       - name: Build standalone (base=/，后端由 settings.js 运行时配置)
@@ -36,6 +39,14 @@ jobs:
         run: |
           npm ci
           npm run build:standalone
+
+      - name: Verify the standalone archive from this build
+        run: |
+          if ! php -r 'exit(class_exists("ZipArchive") ? 0 : 1);'; then
+            sudo apt-get update
+            sudo apt-get install -y "php$(php -r 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;')-zip"
+          fi
+          php tests/standalone-update.php dist
 
       - name: Checkout dist-standalone-dev branch
         uses: actions/checkout@v4

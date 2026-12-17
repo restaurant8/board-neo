@@ -24,7 +24,6 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
-import { Textarea } from '@/components/ui/textarea'
 import { type ServerGroup } from '@/features/server-group/api'
 import {
   type ExternalAudienceMode,
@@ -38,6 +37,11 @@ import {
   searchExternalAudienceUsers,
   testExternalPullProxy,
 } from '../api'
+import {
+  canReuseSourceSecret,
+  sourceCredentials,
+  sameProxyTarget,
+} from '../source-credentials'
 
 type Props = {
   open: boolean
@@ -91,8 +95,8 @@ const defaultForm = (
   name: current?.name ?? '',
   type: current?.type ?? 'subscription',
   subscription_mode: current?.subscription_mode ?? 'url',
-  subscription_url: current?.subscription_url ?? '',
-  manual_uri: current?.manual_uri ?? '',
+  subscription_url: '',
+  manual_uri: '',
   xboard_base_url: current?.xboard_base_url ?? '',
   xboard_email: current?.xboard_email ?? '',
   xboard_password: '',
@@ -141,6 +145,23 @@ export function ExternalNodeSourceDialog({
   const [userKeyword, setUserKeyword] = useState('')
   const [debouncedKeyword, setDebouncedKeyword] = useState('')
 
+  const keepSecret = canReuseSourceSecret(current, form)
+  const credentials = sourceCredentials(form)
+  const keepProxy =
+    current?.proxy_password_configured &&
+    current.proxy_mode === 'socks5' &&
+    sameProxyTarget(
+      {
+        host: current.proxy_host,
+        port: current.proxy_port,
+        username: current.proxy_username,
+      },
+      {
+        host: form.proxy_host,
+        port: form.proxy_port,
+        username: form.proxy_username,
+      }
+    )
   const targetsGroups =
     form.audience_mode === 'group' || form.audience_mode === 'group_or_user'
   const targetsUsers =
@@ -166,6 +187,7 @@ export function ExternalNodeSourceDialog({
   }, [form.user_agent, userAgentPresets])
 
   const mutation = useMutation({
+    gcTime: 0,
     mutationFn: saveExternalNodeSource,
     onSuccess: (result) => {
       if (result.sync.queued) {
@@ -182,6 +204,7 @@ export function ExternalNodeSourceDialog({
   })
 
   const proxyTestMutation = useMutation({
+    gcTime: 0,
     mutationFn: testExternalPullProxy,
     onSuccess: (result) => {
       toast.success(
@@ -204,11 +227,10 @@ export function ExternalNodeSourceDialog({
       return false
     }
     if (!!form.proxy_username?.trim() !== !!form.proxy_password?.trim()) {
-      const keepingExistingPassword =
-        !!current?.proxy_password_configured &&
-        form.proxy_username?.trim() === current.proxy_username
-      if (!keepingExistingPassword) {
-        toast.error('SOCKS5 代理用户名和密码必须同时填写')
+      if (!keepProxy) {
+        toast.error(
+          '代理地址、端口或用户名改变后需重新输入密码。无需认证时请同时清空用户名和密码。'
+        )
         return false
       }
     }
@@ -233,14 +255,15 @@ export function ExternalNodeSourceDialog({
       toast.error('至少选择一个下发用户')
       return
     }
-    if (form.type === 'manual' && !form.manual_uri?.trim()) {
+    if (form.type === 'manual' && !credentials.manual_uri && !keepSecret) {
       toast.error('请输入节点链接')
       return
     }
     if (
       form.type === 'subscription' &&
       form.subscription_mode === 'url' &&
-      !form.subscription_url?.trim()
+      !credentials.subscription_url &&
+      !keepSecret
     ) {
       toast.error('请输入订阅地址')
       return
@@ -253,9 +276,7 @@ export function ExternalNodeSourceDialog({
         toast.error('请输入 Xboard 面板地址和登录邮箱')
         return
       }
-      const keepingPassword =
-        current?.subscription_mode === 'xboard_account' &&
-        current.xboard_password_configured
+      const keepingPassword = keepSecret && current?.xboard_password_configured
       if (!form.xboard_password?.trim() && !keepingPassword) {
         toast.error('请输入上游 Xboard 登录密码')
         return
@@ -311,8 +332,7 @@ export function ExternalNodeSourceDialog({
       user_ids: audienceUsers.map((user) => user.id),
       name: form.name.trim(),
       user_agent: form.user_agent.trim(),
-      subscription_url: form.subscription_url?.trim(),
-      manual_uri: form.manual_uri?.trim(),
+      ...credentials,
       xboard_base_url: form.xboard_base_url?.trim().replace(/\/+$/, ''),
       xboard_email: form.xboard_email?.trim(),
       name_template: form.name_template?.trim(),
@@ -335,14 +355,16 @@ export function ExternalNodeSourceDialog({
   ) => setForm((value) => ({ ...value, [key]: rules }))
 
   const testProxy = () => {
-    if (form.subscription_mode === 'url' && !form.subscription_url?.trim()) {
+    if (
+      form.subscription_mode === 'url' &&
+      !credentials.subscription_url &&
+      !keepSecret
+    ) {
       toast.error('请先输入订阅地址')
       return
     }
     if (form.subscription_mode === 'xboard_account') {
-      const keepingPassword =
-        current?.subscription_mode === 'xboard_account' &&
-        current.xboard_password_configured
+      const keepingPassword = keepSecret && current?.xboard_password_configured
       if (
         !form.xboard_base_url?.trim() ||
         !form.xboard_email?.trim() ||
@@ -356,10 +378,10 @@ export function ExternalNodeSourceDialog({
     proxyTestMutation.mutate({
       source_id: current?.id,
       subscription_mode: form.subscription_mode,
-      subscription_url: form.subscription_url?.trim(),
+      subscription_url: credentials.subscription_url,
       xboard_base_url: form.xboard_base_url?.trim().replace(/\/+$/, ''),
       xboard_email: form.xboard_email?.trim(),
-      xboard_password: form.xboard_password,
+      xboard_password: credentials.xboard_password,
       user_agent: form.user_agent.trim(),
       proxy_mode: form.proxy_mode,
       proxy_host: form.proxy_host?.trim(),
@@ -437,10 +459,15 @@ export function ExternalNodeSourceDialog({
               {form.subscription_mode === 'url' ? (
                 <Field
                   label='订阅地址'
-                  hint='以明文保存，编辑时会直接显示完整地址。'
+                  hint={
+                    keepSecret
+                      ? '订阅地址已配置，留空保持原值。'
+                      : '订阅地址保存后不再显示。'
+                  }
                 >
                   <Input
-                    autoComplete='off'
+                    type='password'
+                    autoComplete='new-password'
                     value={form.subscription_url}
                     onChange={(event) =>
                       setForm((value) => ({
@@ -488,9 +515,9 @@ export function ExternalNodeSourceDialog({
                   <Field
                     label='Xboard 登录密码'
                     hint={
-                      current?.xboard_password_configured
+                      keepSecret && current?.xboard_password_configured
                         ? '密码已加密保存；留空继续使用原密码。'
-                        : '密码会加密保存，仅用于向上游 Xboard 登录。'
+                        : '新增账户或变更面板地址、登录邮箱后需要重新输入密码。'
                     }
                   >
                     <Input
@@ -504,36 +531,33 @@ export function ExternalNodeSourceDialog({
                         }))
                       }
                       placeholder={
-                        current?.xboard_password_configured
+                        keepSecret && current?.xboard_password_configured
                           ? '留空保持原密码'
                           : '输入上游账户密码'
                       }
                     />
                   </Field>
-                  {current?.subscription_mode === 'xboard_account' &&
-                    current.subscription_url && (
-                      <div className='rounded-md bg-muted/50 p-3 text-xs'>
-                        <div className='text-muted-foreground'>
-                          当前自动获取的订阅地址
-                          {current.xboard_last_login_at
-                            ? ` · 最近登录 ${formatTimestamp(current.xboard_last_login_at)}`
-                            : ''}
-                        </div>
-                        <div className='mt-1 font-mono break-all'>
-                          {current.subscription_url}
-                        </div>
-                      </div>
-                    )}
+                  {keepSecret && current?.xboard_last_login_at && (
+                    <div className='text-xs text-muted-foreground'>
+                      最近登录 {formatTimestamp(current.xboard_last_login_at)}
+                    </div>
+                  )}
                 </>
               )}
             </div>
           ) : (
             <Field
               label='节点链接'
-              hint='以明文保存，编辑时会直接显示完整节点链接和凭据。'
+              hint={
+                keepSecret
+                  ? '节点链接已配置，留空保持原值。'
+                  : '保存后不再显示节点链接。'
+              }
             >
-              <Textarea
-                className='min-h-24 font-mono text-xs'
+              <Input
+                type='password'
+                autoComplete='new-password'
+                className='font-mono text-xs'
                 value={form.manual_uri}
                 onChange={(event) =>
                   setForm((value) => ({
@@ -874,9 +898,9 @@ export function ExternalNodeSourceDialog({
                     <Field
                       label='密码（可选）'
                       hint={
-                        current?.proxy_password_configured
-                          ? '已保存；留空保持原密码。清空用户名可移除认证。'
-                          : undefined
+                        keepProxy
+                          ? '已保存，留空保持原密码。清空用户名可移除认证。'
+                          : '更改代理地址、端口或用户名后，请重新输入密码。'
                       }
                     >
                       <Input

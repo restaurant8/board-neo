@@ -1,77 +1,101 @@
+import { AxiosError } from 'axios'
 import { create } from 'zustand'
-import { getCookie, setCookie, removeCookie } from '@/lib/cookies'
+import { getCookie, setCookie, removeCookie } from '../lib/cookies.ts'
 
 const ACCESS_TOKEN = 'xboard_admin_token'
 const USER_KEY = 'xboard_admin_user'
+export const SESSION_EVENT = 'xboard_admin_session_changed'
 
 export interface AuthUser {
   email: string
   is_admin: boolean
-  /** raw login token (data.token); auth_data is stored as accessToken */
-  token?: string
 }
 
 interface AuthState {
   auth: {
     user: AuthUser | null
-    setUser: (user: AuthUser | null) => void
     accessToken: string
-    setAccessToken: (accessToken: string) => void
-    resetAccessToken: () => void
+    signIn: (accessToken: string, user: AuthUser) => void
     reset: () => void
   }
 }
 
-function readUser(): AuthUser | null {
-  const raw = getCookie(USER_KEY)
-  if (!raw) return null
+function readCookie(key: string): unknown {
   try {
-    return JSON.parse(raw) as AuthUser
+    return JSON.parse(getCookie(key) ?? 'null')
   } catch {
     return null
   }
 }
 
-export const useAuthStore = create<AuthState>()((set) => {
-  const cookieState = getCookie(ACCESS_TOKEN)
-  let initToken = ''
-  if (cookieState) {
-    try {
-      initToken = JSON.parse(cookieState)
-    } catch {
-      // malformed cookie — ignore so a bad token never blanks the app
-      removeCookie(ACCESS_TOKEN)
-    }
+function readToken(): string {
+  const token = readCookie(ACCESS_TOKEN)
+  return typeof token === 'string' ? token : ''
+}
+
+function readUser(): AuthUser | null {
+  const user = readCookie(USER_KEY) as AuthUser | null
+  if (!user || typeof user.email !== 'string') return null
+  const profile = { email: user.email, is_admin: !!user.is_admin }
+  if ('token' in user) setCookie(USER_KEY, JSON.stringify(profile))
+  return profile
+}
+
+function notifyTabs() {
+  try {
+    // 事件只携带随机数，接收方自行检查 Cookie。禁用存储时仍在窗口激活时复核。
+    localStorage.setItem(SESSION_EVENT, String(Math.random()))
+  } catch {
+    /* Storage may be unavailable. */
   }
-  return {
-    auth: {
-      user: readUser(),
-      setUser: (user) =>
-        set((state) => {
-          if (user) setCookie(USER_KEY, JSON.stringify(user))
-          else removeCookie(USER_KEY)
-          return { ...state, auth: { ...state.auth, user } }
-        }),
-      accessToken: initToken,
-      setAccessToken: (accessToken) =>
-        set((state) => {
-          setCookie(ACCESS_TOKEN, JSON.stringify(accessToken))
-          return { ...state, auth: { ...state.auth, accessToken } }
-        }),
-      resetAccessToken: () =>
-        set((state) => {
-          removeCookie(ACCESS_TOKEN)
-          return { ...state, auth: { ...state.auth, accessToken: '' } }
-        }),
-      reset: () =>
-        set((state) => {
-          removeCookie(ACCESS_TOKEN)
-          removeCookie(USER_KEY)
-          return {
-            ...state,
-            auth: { ...state.auth, user: null, accessToken: '' },
-          }
-        }),
+}
+
+export const useAuthStore = create<AuthState>()((set) => ({
+  auth: {
+    user: readUser(),
+    accessToken: readToken(),
+    signIn: (accessToken, user) => {
+      setCookie(ACCESS_TOKEN, JSON.stringify(accessToken))
+      setCookie(USER_KEY, JSON.stringify(user))
+      set((state) => ({ auth: { ...state.auth, user, accessToken } }))
+      notifyTabs()
     },
+    reset: () => {
+      const token = useAuthStore.getState().auth.accessToken
+      // 迟到的注销与 401 不得清掉其他标签刚写入的新会话。
+      if (token && token === readToken()) {
+        removeCookie(ACCESS_TOKEN)
+        removeCookie(USER_KEY)
+        notifyTabs()
+      }
+      set((state) => ({ auth: { ...state.auth, user: null, accessToken: '' } }))
+    },
+  },
+}))
+
+export function syncSession() {
+  const { auth } = useAuthStore.getState()
+  if (auth.accessToken && auth.accessToken !== readToken()) auth.reset()
+}
+
+export function resetSessionIfCurrent(token: unknown) {
+  const { auth } = useAuthStore.getState()
+  if (token && auth.accessToken === token) {
+    auth.reset()
+    return true
   }
-})
+  return false
+}
+
+/** 先尝试撤销服务端会话。离线时仍退出本机，若期间登录了新账号则保留新会话。 */
+export async function endAdminSession(revoke: () => Promise<boolean>) {
+  const token = useAuthStore.getState().auth.accessToken
+  if (!token) return { cleared: false, revoked: false }
+  let revoked: boolean
+  try {
+    revoked = (await revoke()) === true
+  } catch (error) {
+    revoked = error instanceof AxiosError && error.response?.status === 401
+  }
+  return { cleared: resetSessionIfCurrent(token), revoked }
+}

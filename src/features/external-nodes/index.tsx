@@ -297,20 +297,9 @@ export function ExternalNodesPage() {
                           DNS 套壳：{source.dns_alias_domain}
                         </div>
                       )}
-                      {(source.subscription_url || source.manual_uri) && (
-                        <div
-                          className='mt-1 max-w-72 truncate font-mono text-xs text-muted-foreground'
-                          title={
-                            source.type === 'subscription'
-                              ? source.subscription_url || ''
-                              : source.manual_uri || ''
-                          }
-                        >
-                          {source.type === 'subscription'
-                            ? source.subscription_url
-                            : source.manual_uri}
-                        </div>
-                      )}
+                      <div className='mt-1 text-xs text-muted-foreground'>
+                        {source.secret_configured ? '连接凭据已配置' : '连接凭据未配置'}
+                      </div>
                     </TableCell>
                     <TableCell>
                       <Badge variant='outline'>
@@ -479,7 +468,7 @@ export function ExternalNodesPage() {
           current={data?.pull_proxy ?? EMPTY_PULL_PROXY}
           testSource={data?.sources.find(
             (source) =>
-              source.type === 'subscription' && !!source.subscription_url
+              source.type === 'subscription' && source.secret_configured
           )}
         />
       )}

@@ -53,8 +53,7 @@ export function UserAuthForm({
         toast.error('该账号不是管理员')
         return
       }
-      auth.setAccessToken(res.auth_data)
-      auth.setUser({ email: data.email, is_admin: true, token: res.token })
+      auth.signIn(res.auth_data, { email: data.email, is_admin: true })
       toast.success('登录成功')
       navigate({ to: redirectTo || '/', replace: true })
     } catch (err) {

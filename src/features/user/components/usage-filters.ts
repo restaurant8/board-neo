@@ -83,3 +83,12 @@ export function usageClearPhrase(scope: ClearUsageParams) {
   if (hasUsageTargetOrTime(scope)) return ''
   return scope.type ? '确认清理' : '清空全部'
 }
+
+/** 精确清理走单独的接口，旧后端返回 404 时不能重试模糊删除。 */
+export function clearUsageEndpoint(scope: ClearUsageParams) {
+  if (scope.ip_exact === 1) {
+    if (!scope.ip?.trim()) throw new Error('精确清理需要完整 IP')
+    return '/user/clearUsageRecordsExact'
+  }
+  return '/user/clearUsageRecords'
+}

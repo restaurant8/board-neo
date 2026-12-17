@@ -1,3 +1,4 @@
+import { canReviewCommission } from '../commission'
 import { type ColumnDef } from '@tanstack/react-table'
 import { format } from 'date-fns'
 import { ExternalLink, MoreHorizontal } from 'lucide-react'
@@ -274,7 +275,7 @@ export function getOrdersColumns(
                 <DropdownMenuItem onClick={() => handlers.onView(order)}>
                   查看详情
                 </DropdownMenuItem>
-                {(order.commission_balance ?? 0) > 0 && (
+                {canReviewCommission(order) && (
                   <>
                     <DropdownMenuSeparator />
                     {order.commission_status !== 1 && (

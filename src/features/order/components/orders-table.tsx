@@ -5,8 +5,8 @@ import {
   type VisibilityState,
   flexRender,
   getCoreRowModel,
-  useReactTable,
 } from '@tanstack/react-table'
+import { useLiveTable } from '@/hooks/use-live-table'
 import { useQuery } from '@tanstack/react-query'
 import {
   CheckIcon,
@@ -65,6 +65,8 @@ import {
   type OrderColumnHandlers,
   getOrdersColumns,
 } from './orders-columns'
+
+const EMPTY_SELECTION: string[] = []
 
 type FacetOption = { value: string; label: string }
 
@@ -204,16 +206,18 @@ const DEFAULT_PAGE = 1
 const DEFAULT_PAGE_SIZE = 10
 
 export function OrdersTable({ search, navigate, handlers, onAdd }: Props) {
+  // TanStack Table v8 原地更新表实例，保留每次渲染时的实时读取。
+  'use no memo'
   const [rowSelection, setRowSelection] = useState({})
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({})
 
   const page = search.page ?? DEFAULT_PAGE
   const pageSize = search.pageSize ?? DEFAULT_PAGE_SIZE
   const tradeNo = search.trade_no ?? ''
-  const typeSel = search.type ?? []
-  const periodSel = search.period ?? []
-  const statusSel = search.status ?? []
-  const commissionSel = search.commission_status ?? []
+  const typeSel = search.type ?? EMPTY_SELECTION
+  const periodSel = search.period ?? EMPTY_SELECTION
+  const statusSel = search.status ?? EMPTY_SELECTION
+  const commissionSel = search.commission_status ?? EMPTY_SELECTION
   const isCommission = search.is_commission ?? false
 
   // 受控搜索框（输入态），回车 / 提交后才写入 URL 触发请求
@@ -341,7 +345,7 @@ export function OrdersTable({ search, navigate, handlers, onAdd }: Props) {
 
   const columns = useMemo(() => getOrdersColumns(handlers), [handlers])
 
-  const table = useReactTable({
+  const table = useLiveTable({
     data: rows,
     columns,
     state: {

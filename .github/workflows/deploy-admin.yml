@@ -19,7 +19,10 @@ on:
   workflow_dispatch: {}
 
 jobs:
+  verify:
+    uses: ./.github/workflows/verify.yml
   build-and-deploy:
+    needs: verify
     runs-on: ubuntu-latest
     steps:
       - name: Checkout board-neo
@@ -28,7 +31,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
 
       - name: Build
@@ -79,6 +82,7 @@ jobs:
   # 后端地址不写死进产物：由 dist-standalone 分支上的 settings.js 运行时提供，
   # 故本作业【保留】分支已有的 settings.js，仅替换构建产物。
   build-standalone:
+    needs: verify
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -89,7 +93,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
 
       - name: Build standalone (base=/，后端由 settings.js 运行时配置)
@@ -98,6 +102,14 @@ jobs:
         run: |
           npm ci
           npm run build:standalone
+
+      - name: Verify the standalone archive from this build
+        run: |
+          if ! php -r 'exit(class_exists("ZipArchive") ? 0 : 1);'; then
+            sudo apt-get update
+            sudo apt-get install -y "php$(php -r 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;')-zip"
+          fi
+          php tests/standalone-update.php dist
 
       - name: Checkout dist-standalone branch
         uses: actions/checkout@v4

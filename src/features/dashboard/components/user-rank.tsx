@@ -5,7 +5,8 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { UserEmailLink } from '@/components/user-email-link'
 import { fetchTrafficRank } from '../api'
 import { RankRow } from './server-rank'
-import { TimeRangeSelect, useTimeRange } from './time-range'
+import { TimeRangeSelect } from './time-range'
+import { useTimeRange } from './use-time-range'
 
 export function UserRank() {
   const timeRange = useTimeRange('today')

@@ -51,8 +51,9 @@ export type ExternalNodeSource = {
   type: 'subscription' | 'manual'
   subscription_mode: ExternalSubscriptionMode
   secret_configured: boolean
-  subscription_url: string | null
-  manual_uri: string | null
+  /** 列表不回显链接，编辑时通过 secret_configured 判断是否已有配置。 */
+  subscription_url: null
+  manual_uri: null
   xboard_base_url: string | null
   xboard_email: string | null
   xboard_password_configured: boolean

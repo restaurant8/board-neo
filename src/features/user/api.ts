@@ -1,4 +1,5 @@
 import { get, post, getPaginated } from '@/lib/api-client'
+import { clearUsageEndpoint } from './components/usage-filters'
 import { type Paginated } from '@/lib/api-types'
 
 export type PlanBrief = {
@@ -104,7 +105,7 @@ export function getUserInfoById(id: number) {
 }
 
 /** UserUpdate 请求类允许的字段（以 Controller 为准）。 */
-export type UserUpdatePayload = {
+type UserUpdateFields = {
   id: number
   email?: string
   /** 留空表示不修改。 */
@@ -132,6 +133,12 @@ export type UserUpdatePayload = {
   traffic_audit_enabled?: boolean
   /** 设置邀请人邮箱，传空则清除邀请人。 */
   invite_user_email?: string
+}
+
+export type UserUpdatePayload = UserUpdateFields & {
+  original?: Omit<UserUpdateFields, 'id' | 'password' | 'invite_user_email'> & {
+    invite_user_email?: string | null
+  }
 }
 
 /** POST /user/update — 更新用户。 */
@@ -325,15 +332,20 @@ export type ClearUsageParams = {
 }
 
 /** POST /user/clearUsageRecords — 按筛选清除使用记录，无条件则清空全部。 */
-export function clearUsageRecords(params: ClearUsageParams) {
+export async function clearUsageRecords(params: ClearUsageParams) {
   const clean: Record<string, unknown> = {}
   Object.entries(params).forEach(([k, v]) => {
     if (v !== undefined && v !== '' && v !== null) clean[k] = v
   })
-  return post<{ deleted: number; event_deleted: number }>(
-    '/user/clearUsageRecords',
+  const result = await post<{ deleted: number; event_deleted: number; ip_exact?: boolean }>(
+    clearUsageEndpoint(params),
     clean
   )
+  if (!Number.isSafeInteger(result?.deleted) || !Number.isSafeInteger(result?.event_deleted) ||
+    (params.ip_exact === 1 && result.ip_exact !== true)) {
+    throw new Error('未收到有效的清理结果，请刷新后核对记录')
+  }
+  return result
 }
 
 // ----- 订阅记录（按用户汇总 + 逐次时间）-----

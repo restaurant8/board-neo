@@ -41,6 +41,12 @@ import {
   COUPON_TYPE_PERCENT,
   generateCoupon,
 } from '../api'
+import {
+  couponPlanPatch,
+  couponCsv,
+  downloadCouponCsv,
+  uncertainCouponBatch,
+} from '../submission'
 
 /** CouponResource 输出的旧周期键 → 新键（保存与下单比较用新键）。 */
 const LEGACY_TO_PERIOD: Record<string, PlanPeriod> = {
@@ -93,16 +99,26 @@ export function CouponMutateDialog({ open, onOpenChange, current }: Props) {
   const [limitPeriod, setLimitPeriod] = useState<string[]>([])
   const [scope, setScope] = useState<PromotionScope>('main')
 
-  const { data: plans, isLoading: plansLoading } = useQuery({
+  const [confirmClear, setConfirmClear] = useState(false)
+  const [batch, setBatch] = useState<string | null>(null)
+  const plansQuery = useQuery({
     queryKey: ['plans'],
     queryFn: fetchPlans,
     enabled: open,
   })
-  const { data: sites, isLoading: sitesLoading } = useQuery({
+  const sitesQuery = useQuery({
     queryKey: ['reseller-sites'],
     queryFn: fetchResellerSites,
     enabled: open,
   })
+  const plans = plansQuery.data
+  const sites = sitesQuery.data
+  const ready =
+    plansQuery.isSuccess &&
+    sitesQuery.isSuccess &&
+    !plansQuery.isFetching &&
+    !sitesQuery.isFetching
+  const failed = plansQuery.isError || sitesQuery.isError
   const planCandidates = filterPromotionPlansByScope(plans ?? [], scope)
   const siteNames = new Map((sites ?? []).map((site) => [site.id, site.name]))
   const planOptions = planCandidates.map((plan) => ({
@@ -110,17 +126,21 @@ export function CouponMutateDialog({ open, onOpenChange, current }: Props) {
     label: `${plan.name}（${plan.site_id ? (siteNames.get(plan.site_id) ?? `站点 #${plan.site_id}`) : '主站'}）`,
   }))
 
-  const changeScope = (nextScope: PromotionScope) => {
-    const allowedPlanIds = new Set(
-      filterPromotionPlansByScope(plans ?? [], nextScope).map((plan) =>
-        String(plan.id)
-      )
-    )
-    setLimitPlanIds((selected) =>
-      selected.filter((planId) => allowedPlanIds.has(planId))
-    )
-    setScope(nextScope)
-  }
+  const siteId = promotionScopePayload(scope).site_id
+  const siteMissing = ready && siteId != null && !siteNames.has(siteId)
+  const limits = couponPlanPatch(
+    current?.limit_plan_ids,
+    limitPlanIds,
+    planCandidates,
+    ready && !siteMissing,
+    confirmClear
+  )
+  if (ready)
+    for (const value of limits.unavailable)
+      planOptions.push({ value, label: '范围外或已下架的套餐 #' + value })
+  const count = !isEdit && generateCount ? Number(generateCount) : undefined
+  const invalidCount =
+    count != null && (!Number.isInteger(count) || count < 1 || count > 500)
 
   // 打开时装载：渲染期间派生重置（React 官方模式），避免 effect 里同步 setState
   const [loaded, setLoaded] = useState<{
@@ -130,6 +150,8 @@ export function CouponMutateDialog({ open, onOpenChange, current }: Props) {
 
   if (loaded?.open !== open || loaded?.current !== current) {
     setLoaded({ open, current })
+    setBatch(null)
+    setConfirmClear(false)
     if (open) {
       setName(current?.name ?? '')
       setType(current?.type ?? COUPON_TYPE_AMOUNT)
@@ -160,18 +182,16 @@ export function CouponMutateDialog({ open, onOpenChange, current }: Props) {
   }
 
   const mutation = useMutation({
-    mutationFn: () => {
+    gcTime: 0,
+    retry: false,
+    mutationFn: async () => {
+      if (!limits.payload || invalidCount || batch != null)
+        throw new Error('请先确认优惠券设置')
       const numValue =
         type === COUPON_TYPE_AMOUNT
           ? Math.round(Number(value) * 100) // 元 → 分
           : Math.round(Number(value)) // 百分比整数
-      const allowedPlanIds = new Set(
-        planCandidates.map((plan) => String(plan.id))
-      )
-      const scopedPlanIds = limitPlanIds.filter((planId) =>
-        allowedPlanIds.has(planId)
-      )
-      return generateCoupon({
+      const result = await generateCoupon({
         id: current?.id,
         ...promotionScopePayload(scope),
         name,
@@ -181,25 +201,75 @@ export function CouponMutateDialog({ open, onOpenChange, current }: Props) {
         ended_at: fromLocalInput(endedAt),
         limit_use: limitUse ? Number(limitUse) : null,
         limit_use_with_user: limitUseWithUser ? Number(limitUseWithUser) : null,
-        limit_plan_ids: scopedPlanIds.length
-          ? scopedPlanIds.map((x) => Number(x))
-          : null,
+        ...limits.payload,
         limit_period: limitPeriod.length ? limitPeriod : null,
-        code: !isEdit && code ? code : undefined,
-        generate_count:
-          !isEdit && generateCount ? Number(generateCount) : undefined,
+        code: !isEdit && !count && code ? code : undefined,
+        generate_count: count,
       })
+      if (count) return couponCsv(result, count) ?? ''
+      if (result !== true) throw new Error('未收到保存确认')
+      return null
     },
-    onSuccess: () => {
-      toast.success(isEdit ? '已更新' : '已创建')
+    onSuccess: (csv) => {
       queryClient.invalidateQueries({ queryKey: ['coupons'] })
+      if (csv !== null) {
+        setBatch(csv)
+        if (csv) {
+          try {
+            downloadCouponCsv(csv)
+          } catch {
+            toast.error('下载未完成，请重新下载本批券码')
+          }
+        }
+        return
+      }
+      toast.success(isEdit ? '已更新' : '已创建')
       onOpenChange(false)
     },
-    onError: handleServerError,
+    onError: (error) => {
+      if (count && uncertainCouponBatch(error)) {
+        setBatch('')
+        queryClient.invalidateQueries({ queryKey: ['coupons'] })
+      }
+      handleServerError(error)
+    },
   })
 
+  if (batch != null)
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {batch ? '批量优惠券已创建' : '未收到完整券码'}
+            </DialogTitle>
+            <DialogDescription>
+              {batch
+                ? '已请求下载 CSV。关闭前可再次下载同一批券码。'
+                : '本批可能已经创建，请先核对优惠券列表，避免重复生成。'}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant='outline' onClick={() => onOpenChange(false)}>
+              关闭
+            </Button>
+            {batch && (
+              <Button onClick={() => downloadCouponCsv(batch)}>
+                重新下载本批券码
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    )
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!mutation.isPending) onOpenChange(next)
+      }}
+    >
       <DialogContent className='sm:max-w-xl'>
         <DialogHeader>
           <DialogTitle>{isEdit ? '编辑优惠券' : '添加优惠券'}</DialogTitle>
@@ -221,9 +291,29 @@ export function CouponMutateDialog({ open, onOpenChange, current }: Props) {
             <PromotionScopeSelect
               value={scope}
               sites={sites ?? []}
-              onChange={changeScope}
-              disabled={sitesLoading || plansLoading}
+              onChange={(next) => {
+                setScope(next)
+                setConfirmClear(false)
+              }}
+              disabled={!ready}
             />
+            {failed && (
+              <div role='alert' className='text-sm text-destructive'>
+                套餐或站点加载失败，暂不能保存。
+                <Button
+                  variant='link'
+                  onClick={() => {
+                    void plansQuery.refetch()
+                    void sitesQuery.refetch()
+                  }}
+                >
+                  重试
+                </Button>
+              </div>
+            )}
+            {siteMissing && (
+              <p role='alert'>所属站点不可用，请重新选择作用范围。</p>
+            )}
             <p className='text-xs text-muted-foreground'>
               全站通用可用于任意站点；主站或指定站点只能绑定同归属套餐。
             </p>
@@ -302,11 +392,33 @@ export function CouponMutateDialog({ open, onOpenChange, current }: Props) {
           <div className='grid gap-2'>
             <Label>指定订阅</Label>
             <MultiCheck
-              options={planOptions}
+              options={ready ? planOptions : []}
               selected={limitPlanIds}
-              onChange={setLimitPlanIds}
-              empty={plansLoading ? '加载套餐中...' : '该范围暂无套餐'}
+              onChange={(ids) => {
+                setConfirmClear(false)
+                setLimitPlanIds(ids)
+              }}
+              empty={
+                failed
+                  ? '套餐不可用'
+                  : !ready
+                    ? '加载套餐中...'
+                    : '该范围暂无套餐'
+              }
             />
+            {ready && limits.unavailable.length > 0 && (
+              <p role='alert'>原套餐不可用，请修改范围或手动取消对应勾选。</p>
+            )}
+            {limits.needsConfirmation && (
+              <Label>
+                <input
+                  type='checkbox'
+                  checked={confirmClear}
+                  onChange={(e) => setConfirmClear(e.target.checked)}
+                />
+                确认解除全部套餐限制
+              </Label>
+            )}
             <p className='text-xs text-muted-foreground'>
               选择可以使用优惠券的订阅计划，留空表示不限制计划。
             </p>
@@ -341,9 +453,12 @@ export function CouponMutateDialog({ open, onOpenChange, current }: Props) {
                 <Input
                   type='number'
                   placeholder='批量生成优惠码数量，留空则生成单个'
+                  min={1}
+                  max={500}
                   value={generateCount}
                   onChange={(e) => setGenerateCount(e.target.value)}
                 />
+                {invalidCount && <p role='alert'>数量必须为 1 到 500 的整数</p>}
               </div>
             </div>
           )}
@@ -360,8 +475,8 @@ export function CouponMutateDialog({ open, onOpenChange, current }: Props) {
             onClick={() => mutation.mutate()}
             disabled={
               mutation.isPending ||
-              plansLoading ||
-              sitesLoading ||
+              !limits.payload ||
+              invalidCount ||
               !name ||
               !value
             }

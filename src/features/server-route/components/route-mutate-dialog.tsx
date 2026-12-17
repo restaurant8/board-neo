@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 import { z } from 'zod'
 import { handleServerError } from '@/lib/handle-server-error'
@@ -69,7 +69,7 @@ export function RouteMutateDialog({ open, onOpenChange, current }: Props) {
     },
   })
 
-  const action = form.watch('action')
+  const action = useWatch({ control: form.control, name: 'action' })
 
   useEffect(() => {
     if (open) {

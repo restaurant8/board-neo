@@ -1,16 +1,15 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   type ColumnDef,
   type ColumnFiltersState,
-  type PaginationState,
   flexRender,
   getCoreRowModel,
   getFacetedRowModel,
   getFacetedUniqueValues,
   getFilteredRowModel,
   getPaginationRowModel,
-  useReactTable,
 } from '@tanstack/react-table'
+import { useFilteredPagination, useLiveTable } from '@/hooks/use-live-table'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Plus,
@@ -258,6 +257,8 @@ function StatusBadge({ status }: { status: MachineStatus }) {
 }
 
 export function ServerMachinePage() {
+  // TanStack Table v8 原地更新表实例，保留每次渲染时的实时读取。
+  'use no memo'
   const queryClient = useQueryClient()
   const [mutateOpen, setMutateOpen] = useState(false)
   const [current, setCurrent] = useState<Machine | null>(null)
@@ -286,15 +287,9 @@ export function ServerMachinePage() {
     [machines]
   )
 
-  const [pagination, setPagination] = useState<PaginationState>({
-    pageIndex: 0,
-    pageSize: 10,
-  })
 
   // 搜索变化回到第一页
-  useEffect(() => {
-    setPagination((p) => ({ ...p, pageIndex: 0 }))
-  }, [keyword, columnFilters])
+  const [pagination, setPagination] = useFilteredPagination([keyword, columnFilters], 10)
 
   const columns = useMemo<ColumnDef<Machine>[]>(
     () => [
@@ -519,7 +514,7 @@ export function ServerMachinePage() {
     []
   )
 
-  const table = useReactTable({
+  const table = useLiveTable({
     data: machines,
     columns,
     state: {

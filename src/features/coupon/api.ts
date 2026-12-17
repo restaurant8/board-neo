@@ -80,10 +80,10 @@ export function fetchCoupons(params: CouponFetchParams) {
 
 /**
  * POST /coupon/generate — 创建/编辑单张（无 generate_count），
- * 或批量生成（带 generate_count，注意后端直接 echo CSV）。
+ * 或批量生成（带 generate_count，返回 CSV）。
  */
 export function generateCoupon(payload: CouponGeneratePayload) {
-  return post<boolean>('/coupon/generate', payload)
+  return post<boolean | string>('/coupon/generate', payload)
 }
 
 /** POST /coupon/show — 切换显示状态。 */

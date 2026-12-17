@@ -1,3 +1,4 @@
+import { distributionError } from '@/features/order/commission'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -174,6 +175,7 @@ export function ConfigPage() {
     setDirty((prev) => new Set(prev).add(key))
   }
 
+  const commissionError = distributionError(form, dirty)
   const saveMutation = useMutation({
     mutationFn: () => {
       const payload: Record<string, unknown> = {}
@@ -234,12 +236,13 @@ export function ConfigPage() {
           </div>
           <Button
             onClick={() => saveMutation.mutate()}
-            disabled={saveMutation.isPending || dirty.size === 0}
+            disabled={saveMutation.isPending || dirty.size === 0 || !!commissionError}
           >
             <Save className='size-4' /> 保存
             {dirty.size > 0 ? `（${dirty.size}）` : ''}
           </Button>
         </div>
+        {commissionError && <p role='alert' className='text-destructive'>{commissionError}</p>}
         <Separator className='my-4 lg:my-6' />
 
         {isLoading ? (
@@ -468,7 +471,7 @@ export function ConfigPage() {
                     <SwitchField label='佣金自动确认' description='开启后佣金将会在订单完成3日后自动进行确认。' value={v('commission_auto_check_enable') as boolean} onChange={(b) => set('commission_auto_check_enable', b)} />
                     <TextField label='提现单申请门槛(元)' placeholder='请输入提现门槛' description='小于门槛金额的提现单将不会被提交。' type='number' value={v('commission_withdraw_limit') as number} onChange={(x) => set('commission_withdraw_limit', x === '' ? null : Number(x))} />
                     <SwitchField label='关闭提现' description='关闭后将禁止用户申请提现，且邀请佣金将会直接进入用户余额。' value={v('withdraw_close_enable') as boolean} onChange={(b) => set('withdraw_close_enable', b)} />
-                    <SwitchField label='三级分销' description='开启后将佣金将按照设置的3成比例进行分成，三成比例合计请不要大于100%。' value={v('commission_distribution_enable') as boolean} onChange={(b) => set('commission_distribution_enable', b)} />
+                    <SwitchField label='三级分销' description='按三级比例分佣，每级最多保留两位小数，合计不能超过 100%。' value={v('commission_distribution_enable') as boolean} onChange={(b) => set('commission_distribution_enable', b)} />
                     <TextField label='一级邀请人比例' placeholder='请输入比例，如：50' description='一级邀请人比例' type='number' value={v('commission_distribution_l1') as number} onChange={(x) => set('commission_distribution_l1', x === '' ? null : Number(x))} />
                     <TextField label='二级邀请人比例' placeholder='请输入比例，如：50' description='二级邀请人比例' type='number' value={v('commission_distribution_l2') as number} onChange={(x) => set('commission_distribution_l2', x === '' ? null : Number(x))} />
                     <TextField label='三级邀请人比例' placeholder='请输入比例，如：50' description='三级邀请人比例' type='number' value={v('commission_distribution_l3') as number} onChange={(x) => set('commission_distribution_l3', x === '' ? null : Number(x))} />

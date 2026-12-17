@@ -12,7 +12,7 @@
 
 ```bash
 cd D:\board-neo
-npm install
+npm ci
 npm run dev      # http://localhost:5173 （或指定 --port）
 npm run build    # 产物在 dist/
 ```
@@ -43,7 +43,7 @@ window.XBOARD_CONFIG = { apiBase: '', securePath: '<secure_path>', title: 'Xboar
 1. **该 demo 后端 nginx/WAF 拦截所有 `GET /api/v2/*`**（POST 正常）。需在服务器放开 `/api` 的 GET 拦截，否则列表类 GET 接口在浏览器里也会 404。代码按源码契约已写正确。
 2. UI 文案为简体中文硬编码（未接入 `locales/*.js` 的 i18n key），面板本即以 zh-CN 为主；如需多语言切换需再接 i18n。
 3. 排序（plan/knowledge/notice）后端 `sort` 接口已封装，列表暂按 sort 字段展示，未做拖拽交互。
-4. 优惠券批量生成返回 CSV 文本（非 JSON），当前不解析下载；如需可改 axios responseType。
+4. 批量生成优惠券后自动下载 CSV，关闭弹窗前可再次下载同一批。
 5. `getRanking` 后端无实现（会 500），仪表盘用户排行改用 `getTrafficRank?type=user`。
 6. 节点多协议（11 种）的 `protocol_settings` 采用「基础字段 + JSON 编辑 + ECH 生成」方案；如需每协议全字段表单化需额外工作。
 7. 模板自带 demo 路由（tasks/apps/chats/clerk/users 等）仍在但未挂菜单，可后续清理。

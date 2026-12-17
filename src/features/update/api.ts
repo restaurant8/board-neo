@@ -1,22 +1,4 @@
-/**
- * 前端自更新：调用站点根目录的 `update.php`（与本前端同源，需服务器支持 PHP）。
- * - check：比对当前已部署版本与 board-neo dist-standalone 分支最新 commit。
- * - apply：让 update.php 下载最新 dist 并覆盖当前站点目录。
- * 鉴权用密钥（与 update.php 里的 UPDATE_TOKEN 一致），存在浏览器本地。
- */
-
-const ENDPOINT = '/update.php'
-const TOKEN_KEY = 'bn_update_token'
-
-export function getUpdateToken(): string {
-  if (typeof localStorage === 'undefined') return ''
-  return localStorage.getItem(TOKEN_KEY) ?? ''
-}
-export function setUpdateToken(token: string): void {
-  if (typeof localStorage === 'undefined') return
-  localStorage.setItem(TOKEN_KEY, token)
-}
-
+/** 仅同源独立站点接受更新请求。密钥不进入地址、React Query 或持久存储。 */
 export type CheckUpdateResult = {
   current_version: string
   latest_version: string
@@ -27,33 +9,41 @@ export type CheckUpdateResult = {
 
 export type ExecuteUpdateResult = {
   success: boolean
-  version?: string
+  version: string
 }
 
-async function call<T>(action: 'check' | 'apply', method: 'GET' | 'POST'): Promise<T> {
-  const token = getUpdateToken()
-  const res = await fetch(
-    `${ENDPOINT}?action=${action}&token=${encodeURIComponent(token)}`,
-    { method }
-  )
+async function call<T>(token: string, version?: string): Promise<T> {
+  const action = version ? 'apply' : 'check'
+  const res = await fetch('/update.php?action=' + action, {
+    method: version ? 'POST' : 'GET',
+    headers: { 'X-Update-Token': token, 'Content-Type': 'application/json' },
+    body: version ? JSON.stringify({ version }) : undefined,
+    cache: 'no-store',
+    redirect: 'error',
+    mode: 'same-origin',
+  })
   let json: Record<string, unknown>
   try {
     json = await res.json()
   } catch {
-    throw new Error(`更新接口返回异常（HTTP ${res.status}）；请确认 update.php 已部署在站点根目录。`)
+    throw new Error('更新接口返回异常，请确认已部署新版 update.php。')
   }
-  if (!res.ok || json.error) {
-    throw new Error(String(json.error ?? `请求失败（HTTP ${res.status}）`))
-  }
+  if (!res.ok || json?.error)
+    throw new Error(String(json?.error ?? '更新请求失败'))
   return json as T
 }
 
-/** GET /update.php?action=check — 检查 board-neo 前端是否有新版本。 */
-export function checkUpdate() {
-  return call<CheckUpdateResult>('check', 'GET')
+export async function checkUpdate(token: string) {
+  const result = await call<CheckUpdateResult>(token)
+  if (!/^[0-9a-f]{40}$/.test(result?.latest_version))
+    throw new Error('更新版本无效，请检查 update.php 版本。')
+  return result
 }
 
-/** POST /update.php?action=apply — 下载最新 dist 覆盖当前站点。 */
-export function executeUpdate() {
-  return call<ExecuteUpdateResult>('apply', 'POST')
+export async function executeUpdate(token: string, version: string) {
+  if (!/^[0-9a-f]{40}$/.test(version)) throw new Error('请先检查更新')
+  const result = await call<ExecuteUpdateResult>(token, version)
+  if (result?.success !== true || result.version !== version)
+    throw new Error('更新结果未确认，请重新检查版本。')
+  return result
 }

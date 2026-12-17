@@ -207,7 +207,7 @@ export function TrafficStatPage() {
           cancelBtnText='取消'
           confirmText={clearMutation.isPending ? '清理中...' : '确认清理'}
           handleConfirm={() => clearMutation.mutate()}
-          desc='将删除节点统计、用户审计与上报去重记录中的数据，操作不可恢复。日常无需手动清理：系统每天凌晨会按「系统配置 → 服务器」中设置的保留天数自动清理过期数据。'
+          desc='将删除所选时段的节点统计和用户审计数据，保留上报去重回执。操作不可恢复。系统每天凌晨按「系统配置 → 服务器」中的保留天数自动清理过期数据。'
         >
           <Select value={clearDays} onValueChange={setClearDays}>
             <SelectTrigger className='w-full'>

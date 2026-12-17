@@ -88,16 +88,18 @@ Go to the project directory
   cd shadcn-admin
 ```
 
-Install dependencies
+Install Node.js from `.nvmrc` and use the npm version declared in `package.json`. CI and local development both use `package-lock.json`.
 
 ```bash
-  pnpm install
+  npm ci
+  npm test
+  npm run lint
 ```
 
 Start the server
 
 ```bash
-  pnpm run dev
+  npm run dev
 ```
 
 ## Sponsoring this project ❤️

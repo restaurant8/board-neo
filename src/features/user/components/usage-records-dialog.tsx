@@ -217,6 +217,7 @@ function UsageRecordsContent({
 
   const clearMutation = useMutation({
     mutationFn: clearUsageRecords,
+    retry: false,
     onSuccess: (res) => {
       toast.success(
         `已清除 ${res.deleted} 条使用记录、${res.event_deleted} 条订阅时间明细`
@@ -233,7 +234,11 @@ function UsageRecordsContent({
       ])
         void queryClient.invalidateQueries({ queryKey: [key] })
     },
-    onError: handleServerError,
+    onError: (error) => {
+      if (error.message.includes('清理结果') || error.message.includes('完整 IP'))
+        toast.error(error.message)
+      else handleServerError(error)
+    },
   })
 
   const canClear =
