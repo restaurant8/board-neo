@@ -1,0 +1,1 @@
+import{E as e}from"./index-Bg_NmRIA.js";var t=e;export{t as component};
