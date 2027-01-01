@@ -1,1 +1,0 @@
-import{D as e}from"./index-DL5gL08C.js";var t=e;export{t as component};
