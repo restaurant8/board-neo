@@ -1,0 +1,1 @@
+import{i as e,n as t}from"./api-client-B2mSWaCN.js";async function n(t){return e(`/winback/fetch`,t)}async function r(){return t(`/winback/stats`)}async function i(){return e(`/winback/preview`)}export{r as n,i as r,n as t};
