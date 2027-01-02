@@ -1,0 +1,1 @@
+import{D as e}from"./index-rmGUcFiX.js";var t=e;export{t as component};
